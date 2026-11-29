@@ -114,6 +114,10 @@ func (gui *Gui) createAllViews() error {
 
 	selectedLineBgColor := GetGocuiStyle(gui.Config.UserConfig.Gui.Theme.SelectedLineBgColor)
 
+	// Streaming logs retain a bounded recent history, including newline-free logs.
+	gui.Views.Main.MaxBufferCells = 512 * 1024
+	gui.Views.Main.MaxBufferLines = 10000
+	gui.Views.Main.MaxLineCells = 4096
 	gui.Views.Main.Wrap = gui.Config.UserConfig.Gui.WrapMainPanel
 	gui.Views.Main.SetOnSelectItem(gui.onMainSearchResult)
 	// when you run a docker container with the -it flags (interactive mode) it adds carriage returns for some reason. This is not docker's fault, it's an os-level default.

@@ -1,12 +1,7 @@
 services:
   lazydocker:
-    build:
-      context: https://github.com/jesseduffield/lazydocker.git
-      args:
-        BASE_IMAGE_BUILDER: golang
-        GOARCH: amd64
-        GOARM:
-    image: lazyteam/lazydocker
+    build: .
+    image: lazydocker2:local
     container_name: lazydocker
     stdin_open: true
     tty: true

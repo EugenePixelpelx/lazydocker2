@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"html/template"
 	"io"
 	"math"
 	"regexp"
@@ -235,12 +234,6 @@ func FormatDecimalBytes(b int) string {
 		}
 	}
 	return "a lot"
-}
-
-func ApplyTemplate(str string, object interface{}) string {
-	var buf bytes.Buffer
-	_ = template.Must(template.New("").Parse(str)).Execute(&buf, object)
-	return buf.String()
 }
 
 // GetGocuiAttribute gets the gocui color attribute from the string

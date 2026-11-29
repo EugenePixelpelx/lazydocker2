@@ -1,127 +1,127 @@
 name: Continuous Integration
 
-env:
-  GO_VERSION: 1.24
-
 on:
   push:
-    branches:
-      - master
+    branches: [master]
   pull_request:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * *'
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOTELEMETRY: 'off'
 
 jobs:
-  ci:
+  test:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
-    name: ci - ${{matrix.os}}
-    runs-on: ${{matrix.os}}
-    env:
-      GOFLAGS: -mod=vendor
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-      - name: Setup Go
-        uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: 1.24.x
-      - name: Cache build
-        uses: actions/cache@v4
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          path: ~/.cache/go-build
-          key: ${{runner.os}}-go-${{hashFiles('**/go.sum')}}-test
-          restore-keys: |
-            ${{runner.os}}-go-
-      - name: Test code
-        run: |
-          bash ./test.sh
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Test
+        run: go test -mod=vendor -race ./...
+      - name: Test the local gocui changes
+        run: go test -mod=readonly -race github.com/jesseduffield/gocui
+      - name: Test installer
+        if: runner.os != 'Windows'
+        run: bash scripts/test-install.sh
+
   build:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    env:
-      GOFLAGS: -mod=vendor
-      GOARCH: amd64
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [linux, windows, darwin]
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-      - name: Setup Go
-        uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: 1.24.x
-      - name: Cache build
-        uses: actions/cache@v4
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          path: ~/.cache/go-build
-          key: ${{runner.os}}-go-${{hashFiles('**/go.sum')}}-build
-          restore-keys: |
-            ${{runner.os}}-go-
-      - name: Build linux binary
-        run: |
-          GOOS=linux go build
-      - name: Build windows binary
-        run: |
-          GOOS=windows go build
-      - name: Build darwin binary
-        run: |
-          GOOS=darwin go build
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build
+        env:
+          CGO_ENABLED: '0'
+          GOOS: ${{ matrix.goos }}
+          GOARCH: amd64
+        run: go build -mod=vendor .
+
   check-codebase:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    env:
-      GOFLAGS: -mod=vendor
-      GOARCH: amd64
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-      - name: Setup Go
-        uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: 1.24.x
-      - name: Cache build
-        uses: actions/cache@v4
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{runner.os}}-go-${{hashFiles('**/go.sum')}}-build
-          restore-keys: |
-            ${{runner.os}}-go-
-      - name: Check Cheatsheet
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Check cheatsheet
+        run: go run -mod=vendor scripts/cheatsheet/main.go check
+      - name: Check dependency manifests and vendor
         run: |
-          go run scripts/cheatsheet/main.go check
-      - name: Check Vendor Directory
-        # ensure our vendor directory matches up with our go modules
-        run: |
-          go mod vendor && git diff --exit-code || (echo "Unexpected change to vendor directory. Run 'go mod vendor' locally and commit the changes" && exit 1)
-  lint:
-    runs-on: ubuntu-latest
-    env:
-      GOFLAGS: -mod=vendor
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-      - name: Setup Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: 1.24.x
-      - name: Cache build
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/go-build
-          key: ${{runner.os}}-go-${{hashFiles('**/go.sum')}}-test
-          restore-keys: |
-            ${{runner.os}}-go-
+          go mod tidy -diff
+          go mod vendor -o "$RUNNER_TEMP/vendor"
+          diff -qr vendor "$RUNNER_TEMP/vendor"
+      - name: Test the full dependency audit
+        run: python3 scripts/test-audit-modules.py
       - name: Lint
-        uses: golangci/golangci-lint-action@v3.1.0
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: latest
-      - name: Format code
-        run: |
-          if [ $(find . ! -path "./vendor/*" -name "*.go" -exec gofmt -s -d {} \;|wc -l) -gt 0 ]; then
-           find . ! -path "./vendor/*" -name "*.go" -exec gofmt -s -d {} \;
-           exit 1
-          fi
-      - name: errors
-        run: golangci-lint run
-        if: ${{ failure() }}
+          version: v2.15.0
+        env:
+          GOFLAGS: -mod=vendor
+
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {goos: linux, goarch: amd64}
+          - {goos: windows, goarch: amd64}
+          - {goos: darwin, goarch: arm64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Install govulncheck
+        env:
+          GOBIN: ${{ runner.temp }}/bin
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: Scan application and dependencies
+        env:
+          CGO_ENABLED: '0'
+          GOFLAGS: -mod=vendor
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: '"$RUNNER_TEMP/bin/govulncheck" -show verbose ./...'
+      - name: Check versions of modules in the build
+        if: matrix.goos == 'linux'
+        env:
+          GOFLAGS: -mod=vendor
+        run: '"$RUNNER_TEMP/bin/govulncheck" -scan=module'
+      - name: Audit the complete module graph (including tools and tests)
+        if: matrix.goos == 'linux'
+        run: python3 scripts/audit-modules.py

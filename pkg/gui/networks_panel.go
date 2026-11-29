@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"context"
+	"slices"
 	"strconv"
 
 	"github.com/fatih/color"
@@ -12,6 +14,7 @@ import (
 	"github.com/jesseduffield/lazydocker/pkg/gui/types"
 	"github.com/jesseduffield/lazydocker/pkg/tasks"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
+	"github.com/moby/moby/client"
 	"github.com/samber/lo"
 )
 
@@ -48,10 +51,18 @@ func (gui *Gui) getNetworksPanel() *panels.SideListPanel[*commands.Network] {
 }
 
 func (gui *Gui) renderNetworkConfig(network *commands.Network) tasks.TaskFunc {
-	return gui.NewSimpleRenderStringTask(func() string { return gui.networkConfigStr(network) })
+	return gui.NewTask(TaskOpts{
+		Wrap: gui.Config.UserConfig.Gui.WrapMainPanel,
+		Func: func(ctx context.Context) {
+			content := gui.networkConfigStr(ctx, network)
+			if ctx.Err() == nil {
+				gui.RenderStringMain(content)
+			}
+		},
+	})
 }
 
-func (gui *Gui) networkConfigStr(network *commands.Network) string {
+func (gui *Gui) networkConfigStr(ctx context.Context, network *commands.Network) string {
 	padding := 15
 	output := ""
 	output += utils.WithPadding("ID: ", padding) + network.Network.ID + "\n"
@@ -64,9 +75,12 @@ func (gui *Gui) networkConfigStr(network *commands.Network) string {
 	output += utils.WithPadding("Ingress: ", padding) + strconv.FormatBool(network.Network.Ingress) + "\n"
 
 	output += utils.WithPadding("Containers: ", padding)
-	if len(network.Network.Containers) > 0 {
+	details, err := network.Client.NetworkInspect(ctx, network.Network.ID, client.NetworkInspectOptions{})
+	if err != nil {
+		output += err.Error() + "\n"
+	} else if len(details.Network.Containers) > 0 {
 		output += "\n"
-		for _, v := range network.Network.Containers {
+		for _, v := range details.Network.Containers {
 			output += utils.FormatMapItem(padding, v.Name, v.EndpointID)
 		}
 	} else {
@@ -172,7 +186,7 @@ func (gui *Gui) handleNetworksBulkCommand(g *gocui.Gui, v *gocui.View) error {
 		},
 	}
 
-	bulkCommands := append(baseBulkCommands, gui.Config.UserConfig.BulkCommands.Networks...)
+	bulkCommands := slices.Concat(baseBulkCommands, gui.Config.UserConfig.BulkCommands.Networks)
 	commandObject := gui.DockerCommand.NewCommandObject(commands.CommandObject{})
 
 	return gui.createBulkCommandMenu(bulkCommands, commandObject)

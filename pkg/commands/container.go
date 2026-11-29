@@ -6,12 +6,11 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/client"
 	"github.com/go-errors/errors"
 	"github.com/jesseduffield/lazydocker/pkg/i18n"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/sasha-s/go-deadlock"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/xerrors"
@@ -41,9 +40,9 @@ type Container struct {
 }
 
 // Remove removes the container
-func (c *Container) Remove(options container.RemoveOptions) error {
+func (c *Container) Remove(options client.ContainerRemoveOptions) error {
 	c.Log.Warn(fmt.Sprintf("removing container %s", c.Name))
-	if err := c.Client.ContainerRemove(context.Background(), c.ID, options); err != nil {
+	if _, err := c.Client.ContainerRemove(context.Background(), c.ID, options); err != nil {
 		if strings.Contains(err.Error(), "Stop the container before attempting removal or force remove") {
 			return ComplexError{
 				Code:    MustStopContainer,
@@ -60,31 +59,36 @@ func (c *Container) Remove(options container.RemoveOptions) error {
 // Start starts the container
 func (c *Container) Start() error {
 	c.Log.Warn(fmt.Sprintf("starting container %s", c.Name))
-	return c.Client.ContainerStart(context.Background(), c.ID, container.StartOptions{})
+	_, err := c.Client.ContainerStart(context.Background(), c.ID, client.ContainerStartOptions{})
+	return err
 }
 
 // Stop stops the container
 func (c *Container) Stop() error {
 	c.Log.Warn(fmt.Sprintf("stopping container %s", c.Name))
-	return c.Client.ContainerStop(context.Background(), c.ID, container.StopOptions{})
+	_, err := c.Client.ContainerStop(context.Background(), c.ID, client.ContainerStopOptions{})
+	return err
 }
 
 // Pause pauses the container
 func (c *Container) Pause() error {
 	c.Log.Warn(fmt.Sprintf("pausing container %s", c.Name))
-	return c.Client.ContainerPause(context.Background(), c.ID)
+	_, err := c.Client.ContainerPause(context.Background(), c.ID, client.ContainerPauseOptions{})
+	return err
 }
 
 // Unpause unpauses the container
 func (c *Container) Unpause() error {
 	c.Log.Warn(fmt.Sprintf("unpausing container %s", c.Name))
-	return c.Client.ContainerUnpause(context.Background(), c.ID)
+	_, err := c.Client.ContainerUnpause(context.Background(), c.ID, client.ContainerUnpauseOptions{})
+	return err
 }
 
 // Restart restarts the container
 func (c *Container) Restart() error {
 	c.Log.Warn(fmt.Sprintf("restarting container %s", c.Name))
-	return c.Client.ContainerRestart(context.Background(), c.ID, container.StopOptions{})
+	_, err := c.Client.ContainerRestart(context.Background(), c.ID, client.ContainerRestartOptions{})
+	return err
 }
 
 // Attach attaches the container
@@ -109,29 +113,30 @@ func (c *Container) Attach() (*exec.Cmd, error) {
 }
 
 // Top returns process information
-func (c *Container) Top(ctx context.Context) (container.TopResponse, error) {
+func (c *Container) Top(ctx context.Context) (client.ContainerTopResult, error) {
 	detail, err := c.Inspect()
 	if err != nil {
-		return container.TopResponse{}, err
+		return client.ContainerTopResult{}, err
 	}
 
 	// check container status
-	if !detail.State.Running {
-		return container.TopResponse{}, errors.New("container is not running")
+	if detail.State == nil || !detail.State.Running {
+		return client.ContainerTopResult{}, errors.New("container is not running")
 	}
 
-	return c.Client.ContainerTop(ctx, c.ID, []string{})
+	return c.Client.ContainerTop(ctx, c.ID, client.ContainerTopOptions{})
 }
 
 // PruneContainers prunes containers
 func (c *DockerCommand) PruneContainers() error {
-	_, err := c.Client.ContainersPrune(context.Background(), filters.Args{})
+	_, err := c.Client.ContainerPrune(context.Background(), client.ContainerPruneOptions{})
 	return err
 }
 
 // Inspect returns details about the container
 func (c *Container) Inspect() (container.InspectResponse, error) {
-	return c.Client.ContainerInspect(context.Background(), c.ID)
+	result, err := c.Client.ContainerInspect(context.Background(), c.ID, client.ContainerInspectOptions{})
+	return result.Container, err
 }
 
 // RenderTop returns details about the container
@@ -148,5 +153,5 @@ func (c *Container) RenderTop(ctx context.Context) (string, error) {
 // Sometimes it takes some time for a container to have its details loaded
 // after it starts.
 func (c *Container) DetailsLoaded() bool {
-	return c.Details.ContainerJSONBase != nil
+	return c.Details.Config != nil && c.Details.State != nil
 }

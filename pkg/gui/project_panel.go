@@ -11,6 +11,7 @@ import (
 	"github.com/jesseduffield/lazydocker/pkg/gui/panels"
 	"github.com/jesseduffield/lazydocker/pkg/gui/presentation"
 	"github.com/jesseduffield/lazydocker/pkg/tasks"
+	"github.com/jesseduffield/lazydocker/pkg/terminal"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
 	"github.com/jesseduffield/yaml"
 )
@@ -165,15 +166,16 @@ func (gui *Gui) renderAllLogs(project *commands.Project) tasks.TaskFunc {
 		Func: func(ctx context.Context) {
 			gui.clearMainView()
 
-			cmd := gui.OSCommand.RunCustomCommand(
+			cmd := gui.OSCommand.ExecutableFromString(
 				utils.ApplyTemplate(
 					gui.Config.UserConfig.CommandTemplates.AllLogs,
 					gui.DockerCommand.NewCommandObject(commands.CommandObject{Project: project}),
 				),
 			)
 
-			cmd.Stdout = gui.Views.Main
-			cmd.Stderr = gui.Views.Main
+			output := terminal.NewLogWriter(gui.Views.Main)
+			cmd.Stdout = output
+			cmd.Stderr = output
 
 			gui.OSCommand.PrepareForChildren(cmd)
 			_ = cmd.Start()
@@ -235,5 +237,5 @@ func (gui *Gui) handleViewAllLogs(g *gocui.Gui, v *gocui.View) error {
 		return gui.createErrorPanel(err.Error())
 	}
 
-	return gui.runSubprocess(c)
+	return gui.runLogSubprocess(c)
 }

@@ -3,16 +3,15 @@ package commands
 import (
 	"context"
 
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 	"github.com/sirupsen/logrus"
 )
 
 // Network : A docker Network
 type Network struct {
 	Name          string
-	Network       network.Inspect
+	Network       network.Summary
 	Client        *client.Client
 	OSCommand     *OSCommand
 	Log           *logrus.Entry
@@ -21,14 +20,14 @@ type Network struct {
 
 // RefreshNetworks gets the networks and stores them
 func (c *DockerCommand) RefreshNetworks() ([]*Network, error) {
-	networks, err := c.Client.NetworkList(context.Background(), network.ListOptions{})
+	result, err := c.Client.NetworkList(context.Background(), client.NetworkListOptions{})
 	if err != nil {
 		return nil, err
 	}
 
-	ownNetworks := make([]*Network, len(networks))
+	ownNetworks := make([]*Network, len(result.Items))
 
-	for i, nw := range networks {
+	for i, nw := range result.Items {
 		ownNetworks[i] = &Network{
 			Name:          nw.Name,
 			Network:       nw,
@@ -44,11 +43,12 @@ func (c *DockerCommand) RefreshNetworks() ([]*Network, error) {
 
 // PruneNetworks prunes networks
 func (c *DockerCommand) PruneNetworks() error {
-	_, err := c.Client.NetworksPrune(context.Background(), filters.Args{})
+	_, err := c.Client.NetworkPrune(context.Background(), client.NetworkPruneOptions{})
 	return err
 }
 
 // Remove removes the network
 func (v *Network) Remove() error {
-	return v.Client.NetworkRemove(context.Background(), v.Name)
+	_, err := v.Client.NetworkRemove(context.Background(), v.Name, client.NetworkRemoveOptions{})
+	return err
 }

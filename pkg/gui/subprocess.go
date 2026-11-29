@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/fatih/color"
+	"github.com/jesseduffield/lazydocker/pkg/terminal"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
 )
 
@@ -16,7 +17,15 @@ func (gui *Gui) runSubprocess(cmd *exec.Cmd) error {
 	return gui.runSubprocessWithMessage(cmd, "")
 }
 
+func (gui *Gui) runLogSubprocess(cmd *exec.Cmd) error {
+	return gui.runSubprocessOutput(cmd, "", true)
+}
+
 func (gui *Gui) runSubprocessWithMessage(cmd *exec.Cmd, msg string) error {
+	return gui.runSubprocessOutput(cmd, msg, false)
+}
+
+func (gui *Gui) runSubprocessOutput(cmd *exec.Cmd, msg string, safeLogs bool) error {
 	gui.Mutexes.SubprocessMutex.Lock()
 	defer gui.Mutexes.SubprocessMutex.Unlock()
 
@@ -26,7 +35,7 @@ func (gui *Gui) runSubprocessWithMessage(cmd *exec.Cmd, msg string) error {
 
 	gui.PauseBackgroundThreads = true
 
-	gui.runCommand(cmd, msg)
+	gui.runCommand(cmd, msg, safeLogs)
 
 	if err := gui.g.Resume(); err != nil {
 		return gui.createErrorPanel(err.Error())
@@ -37,31 +46,43 @@ func (gui *Gui) runSubprocessWithMessage(cmd *exec.Cmd, msg string) error {
 	return nil
 }
 
-func (gui *Gui) runCommand(cmd *exec.Cmd, msg string) {
+func (gui *Gui) runCommand(cmd *exec.Cmd, msg string, safeLogs bool) {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stdout
 	cmd.Stdin = os.Stdin
+	if safeLogs {
+		output := terminal.NewLogWriter(os.Stdout)
+		cmd.Stdout = output
+		cmd.Stderr = output
+		cmd.Stdin = nil
+	}
 
 	stop := make(chan os.Signal, 1)
 	defer signal.Stop(stop)
 
-	go func() {
-		signal.Notify(stop, os.Interrupt)
-		<-stop
+	signal.Notify(stop, os.Interrupt)
 
-		if err := gui.OSCommand.Kill(cmd); err != nil {
+	fmt.Fprintf(terminal.NewLogWriter(os.Stdout), "\n%s\n\n", utils.ColoredString("+ "+strings.Join(cmd.Args, " "), color.FgBlue))
+	if msg != "" {
+		fmt.Fprintf(terminal.NewLogWriter(os.Stdout), "\n%s\n\n", utils.ColoredString(msg, color.FgGreen))
+	}
+	if err := cmd.Start(); err != nil {
+		gui.Log.Error(err)
+	} else {
+		done := make(chan struct{})
+		go func() {
+			select {
+			case <-stop:
+				if err := gui.OSCommand.Kill(cmd); err != nil {
+					gui.Log.Error(err)
+				}
+			case <-done:
+			}
+		}()
+		if err := cmd.Wait(); err != nil {
 			gui.Log.Error(err)
 		}
-	}()
-
-	fmt.Fprintf(os.Stdout, "\n%s\n\n", utils.ColoredString("+ "+strings.Join(cmd.Args, " "), color.FgBlue))
-	if msg != "" {
-		fmt.Fprintf(os.Stdout, "\n%s\n\n", utils.ColoredString(msg, color.FgGreen))
-	}
-	if err := cmd.Run(); err != nil {
-		// not handling the error explicitly because usually we're going to see it
-		// in the output anyway
-		gui.Log.Error(err)
+		close(done)
 	}
 
 	cmd.Stdin = nil

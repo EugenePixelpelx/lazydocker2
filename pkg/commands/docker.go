@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	ogLog "log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,22 +14,13 @@ import (
 	"sync"
 	"time"
 
-	cliconfig "github.com/docker/cli/cli/config"
-	ddocker "github.com/docker/cli/cli/context/docker"
-	ctxstore "github.com/docker/cli/cli/context/store"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
 	"github.com/imdario/mergo"
-	"github.com/jesseduffield/lazydocker/pkg/commands/ssh"
 	"github.com/jesseduffield/lazydocker/pkg/config"
 	"github.com/jesseduffield/lazydocker/pkg/i18n"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
+	"github.com/moby/moby/client"
 	"github.com/sasha-s/go-deadlock"
 	"github.com/sirupsen/logrus"
-)
-
-const (
-	dockerHostEnvKey = "DOCKER_HOST"
 )
 
 // DockerCommand is our main docker interface
@@ -76,58 +66,34 @@ func (c *DockerCommand) NewCommandObject(obj CommandObject) CommandObject {
 	// When operating on a specific project, include -p flag so that
 	// docker compose targets the correct project.
 	if obj.Service != nil && obj.Service.ProjectName != "" {
-		defaultObj.DockerCompose = fmt.Sprintf("%s -p %s", defaultObj.DockerCompose, obj.Service.ProjectName)
+		defaultObj.DockerCompose = fmt.Sprintf("%s -p %s", defaultObj.DockerCompose, utils.QuoteCommandArgument(obj.Service.ProjectName))
 	} else if obj.Project != nil && obj.Project.Name != "" {
-		defaultObj.DockerCompose = fmt.Sprintf("%s -p %s", defaultObj.DockerCompose, obj.Project.Name)
+		defaultObj.DockerCompose = fmt.Sprintf("%s -p %s", defaultObj.DockerCompose, utils.QuoteCommandArgument(obj.Project.Name))
 	}
 
 	return defaultObj
 }
 
-// newDockerClient creates a Docker client with the given host.
-// We avoid using client.FromEnv because it includes WithVersionFromEnv() which
-// sets manualOverride=true when DOCKER_API_VERSION is set, preventing API version
-// negotiation even when WithAPIVersionNegotiation() is specified.
-// Instead, we explicitly configure only what we need, and rely on proper
-// API version negotiation to support older Docker daemons.
-// See https://github.com/jesseduffield/lazydocker/issues/715
+// newDockerClient uses the selected host and preserves default API negotiation.
+// client.FromEnv also applies DOCKER_API_VERSION, which locks the client version.
+// See https://github.com/jesseduffield/lazydocker/issues/715.
 func newDockerClient(dockerHost string) (*client.Client, error) {
-	return client.NewClientWithOpts(
+	return client.New(
 		client.WithTLSClientConfigFromEnv(),
-		client.WithAPIVersionNegotiation(),
 		client.WithHost(dockerHost),
 	)
 }
 
 // NewDockerCommand it runs docker commands
 func NewDockerCommand(log *logrus.Entry, osCommand *OSCommand, tr *i18n.TranslationSet, config *config.AppConfig, errorChan chan error) (*DockerCommand, error) {
-	dockerHost, err := determineDockerHost()
+	// Keep SDK and CLI on the same negotiated API and selected endpoint.
+	// An old global API override must not silently downgrade subprocesses.
+	if err := os.Unsetenv("DOCKER_API_VERSION"); err != nil {
+		return nil, err
+	}
+	cli, err := selectedDockerClient()
 	if err != nil {
-		ogLog.Printf("> could not determine host %v", err)
-	}
-
-	// NOTE: Inject the determined docker host to the environment. This allows the
-	//       `SSHHandler.HandleSSHDockerHost()` to create a local unix socket tunneled
-	//       over SSH to the specified ssh host.
-	if strings.HasPrefix(dockerHost, "ssh://") {
-		os.Setenv(dockerHostEnvKey, dockerHost)
-	}
-
-	tunnelCloser, err := ssh.NewSSHHandler(osCommand).HandleSSHDockerHost()
-	if err != nil {
-		ogLog.Fatal(err)
-	}
-
-	// Retrieve the docker host from the environment which could have been set by
-	// the `SSHHandler.HandleSSHDockerHost()` and override `dockerHost`.
-	dockerHostFromEnv := os.Getenv(dockerHostEnvKey)
-	if dockerHostFromEnv != "" {
-		dockerHost = dockerHostFromEnv
-	}
-
-	cli, err := newDockerClient(dockerHost)
-	if err != nil {
-		ogLog.Fatal(err)
+		return nil, err
 	}
 
 	dockerCommand := &DockerCommand{
@@ -138,7 +104,7 @@ func NewDockerCommand(log *logrus.Entry, osCommand *OSCommand, tr *i18n.Translat
 		Client:                 cli,
 		ErrorChan:              errorChan,
 		InDockerComposeProject: true,
-		Closers:                []io.Closer{tunnelCloser},
+		Closers:                []io.Closer{cli},
 	}
 
 	dockerCommand.setDockerComposeCommand(config)
@@ -191,7 +157,7 @@ func (c *DockerCommand) Close() error {
 
 func (c *DockerCommand) CreateClientStatMonitor(container *Container) {
 	container.MonitoringStats = true
-	stream, err := c.Client.ContainerStats(context.Background(), container.ID, true)
+	stream, err := c.Client.ContainerStats(context.Background(), container.ID, client.ContainerStatsOptions{Stream: true})
 	if err != nil {
 		// not creating error panel because if we've disconnected from docker we'll
 		// have already created an error panel
@@ -375,14 +341,14 @@ func (c *DockerCommand) GetContainers(existingContainers []*Container) ([]*Conta
 	c.ContainerMutex.Lock()
 	defer c.ContainerMutex.Unlock()
 
-	containers, err := c.Client.ContainerList(context.Background(), container.ListOptions{All: true})
+	result, err := c.Client.ContainerList(context.Background(), client.ContainerListOptions{All: true})
 	if err != nil {
 		return nil, err
 	}
 
-	ownContainers := make([]*Container, len(containers))
+	ownContainers := make([]*Container, len(result.Items))
 
-	for i, ctr := range containers {
+	for i, ctr := range result.Items {
 		var newContainer *Container
 
 		// check if we already have data stored against the container
@@ -416,8 +382,8 @@ func (c *DockerCommand) GetContainers(existingContainers []*Container) ([]*Conta
 				newContainer.Name = ctr.ID
 			}
 		}
-		newContainer.ServiceName = ctr.Labels["com.docker.compose.service"]
-		newContainer.ProjectName = ctr.Labels["com.docker.compose.project"]
+		newContainer.ServiceName = validComposeService(ctr.Labels["com.docker.compose.service"])
+		newContainer.ProjectName = validComposeProject(ctr.Labels["com.docker.compose.project"])
 		newContainer.ContainerNumber = ctr.Labels["com.docker.compose.container"]
 		newContainer.OneOff = ctr.Labels["com.docker.compose.oneoff"] == "True"
 
@@ -478,7 +444,7 @@ func (c *DockerCommand) SetContainerDetails(containers []*Container) {
 		ctr := ctr
 		wg.Add(1)
 		go func() {
-			details, err := c.Client.ContainerInspect(context.Background(), ctr.ID)
+			details, err := ctr.Inspect()
 			if err != nil {
 				c.Log.Error(err)
 			} else {
@@ -521,65 +487,4 @@ func (c *DockerCommand) DockerComposeConfigForProject(project *Project) string {
 		output = err.Error()
 	}
 	return output
-}
-
-// determineDockerHost tries to the determine the docker host that we should connect to
-// in the following order of decreasing precedence:
-//   - value of "DOCKER_HOST" environment variable
-//   - host retrieved from the current context (specified via DOCKER_CONTEXT)
-//   - "default docker host" for the host operating system, otherwise
-func determineDockerHost() (string, error) {
-	// If the docker host is explicitly set via the "DOCKER_HOST" environment variable,
-	// then its a no-brainer :shrug:
-	if os.Getenv("DOCKER_HOST") != "" {
-		return os.Getenv("DOCKER_HOST"), nil
-	}
-
-	currentContext := os.Getenv("DOCKER_CONTEXT")
-	if currentContext == "" {
-		cf, err := cliconfig.Load(cliconfig.Dir())
-		if err != nil {
-			return "", err
-		}
-		currentContext = cf.CurrentContext
-	}
-
-	// On some systems (windows) `default` is stored in the docker config as the currentContext.
-	if currentContext == "" || currentContext == "default" {
-		// If a docker context is neither specified via the "DOCKER_CONTEXT" environment variable nor via the
-		// $HOME/.docker/config file, then we fall back to connecting to the "default docker host" meant for
-		// the host operating system.
-		return defaultDockerHost, nil
-	}
-
-	storeConfig := ctxstore.NewConfig(
-		func() interface{} { return &ddocker.EndpointMeta{} },
-		ctxstore.EndpointTypeGetter(ddocker.DockerEndpoint, func() interface{} { return &ddocker.EndpointMeta{} }),
-	)
-
-	st := ctxstore.New(cliconfig.ContextStoreDir(), storeConfig)
-	md, err := st.GetMetadata(currentContext)
-	if err != nil {
-		return "", err
-	}
-	dockerEP, ok := md.Endpoints[ddocker.DockerEndpoint]
-	if !ok {
-		return "", err
-	}
-	dockerEPMeta, ok := dockerEP.(ddocker.EndpointMeta)
-	if !ok {
-		return "", fmt.Errorf("expected docker.EndpointMeta, got %T", dockerEP)
-	}
-
-	if dockerEPMeta.Host != "" {
-		return dockerEPMeta.Host, nil
-	}
-
-	// We might end up here, if the context was created with the `host` set to an empty value (i.e. '').
-	// For example:
-	// ```sh
-	// docker context create foo --docker "host="
-	// ```
-	// In such scenario, we mimic the `docker` cli and try to connect to the "default docker host".
-	return defaultDockerHost, nil
 }

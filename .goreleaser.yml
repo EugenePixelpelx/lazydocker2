@@ -1,10 +1,10 @@
-# Make sure to check the documentation at http://goreleaser.com
+version: 2
+
 project_name: lazydocker2
 
 env:
   - CGO_ENABLED=0
   - GOFLAGS=-mod=vendor
-  - GO111MODULE=auto
 
 builds:
   - id: binary
@@ -29,11 +29,8 @@ builds:
       - -s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X main.date={{.Date}} -X main.buildSource=binaryRelease
 
 archives:
-  - builds:
+  - ids:
       - binary
-    # No version in the file name, so the latest release is always available at
-    # https://github.com/EugenePixelpelx/lazydocker2/releases/latest/download/<file>
-    # e.g. lazydocker2_Linux_x86_64.tar.gz, lazydocker2_Linux_arm64.tar.gz, lazydocker2_Linux_armv7.tar.gz
     name_template: >-
       {{ .ProjectName }}_{{ title .Os }}_
       {{- if eq .Arch "amd64" }}x86_64
@@ -42,13 +39,13 @@ archives:
       {{- if .Arm }}v{{ .Arm }}{{ end }}
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
 
 checksum:
   name_template: "checksums.txt"
 
 snapshot:
-  name_template: "{{ .Tag }}-next"
+  version_template: "{{ .Version }}-next"
 
 changelog:
   sort: asc
@@ -57,3 +54,7 @@ changelog:
       - "^docs:"
       - "^test:"
       - "^bump"
+
+# Keep artifacts private until binary audits and provenance attestation succeed.
+release:
+  draft: true

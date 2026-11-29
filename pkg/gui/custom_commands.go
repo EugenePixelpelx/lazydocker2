@@ -24,7 +24,11 @@ func (gui *Gui) createCommandMenu(customCommands []config.CustomCommand, command
 
 			// if we have a command for attaching, we attach and return the subprocess error
 			if command.Attach {
-				return gui.runSubprocess(gui.OSCommand.ExecutableFromString(resolvedCommand))
+				cmd := gui.OSCommand.ExecutableFromString(resolvedCommand)
+				if command.Interactive {
+					return gui.runSubprocess(cmd)
+				}
+				return gui.runLogSubprocess(cmd)
 			}
 
 			return gui.WithWaitingStatus(waitingStatus, func() error {

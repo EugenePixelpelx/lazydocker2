@@ -8,13 +8,13 @@ import (
 	"runtime"
 	"runtime/debug"
 
-	"github.com/docker/docker/client"
 	"github.com/go-errors/errors"
 	"github.com/integrii/flaggy"
 	"github.com/jesseduffield/lazydocker/pkg/app"
 	"github.com/jesseduffield/lazydocker/pkg/config"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
 	"github.com/jesseduffield/yaml"
+	"github.com/moby/moby/client"
 	"github.com/samber/lo"
 )
 

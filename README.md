@@ -28,28 +28,24 @@ restore the previous layout.
 
 ## Requirements
 
-- Docker >= 29.0.0 (API >= 1.24)
+- Docker >= 29.0.0 (the SDK requires API 1.40 or newer)
 - Docker Compose >= 1.23.2 (optional)
 
 ## Installation
 
 ### Quick install (Linux, macOS)
 
-1. Install (or update to the latest version):
+From a checkout of this repository, pass the release tag you want to install.
+Replace `vX.Y.Z` with a tag from the Releases page.
 
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/EugenePixelpelx/lazydocker2/master/scripts/install.sh | sh
-   ```
+```sh
+sh scripts/install.sh vX.Y.Z
+"$HOME/.local/bin/lazydocker2"
+```
 
-2. Run:
-
-   ```bash
-   lazydocker2
-   ```
-
-That's it. The script detects your OS and CPU, downloads the latest release and
-puts `lazydocker2` into `/usr/local/bin` (asking for your `sudo` password if
-needed). Run the same command again to update.
+The installer checks the archive against the release's SHA-256 manifest before
+extracting it. It installs without administrator privileges. Set `DIR` to
+choose another writable installation directory.
 
 ### Other platforms
 
@@ -61,12 +57,71 @@ side by side.
 
 ### Building from source
 
-Install Go and run:
+Install the Go version in `go.mod` or a newer supported version and run:
 
 ```bash
 GOFLAGS=-mod=vendor go build -o lazydocker2 .
 ./lazydocker2
 ```
+
+## Maintaining dependencies
+
+Run `go mod tidy` and `go mod vendor` after editing dependencies. The local
+`gocui` changes live in `third_party/gocui` and are included by vendoring.
+Run `go test -mod=readonly github.com/jesseduffield/gocui` to test those changes.
+
+CI runs `govulncheck` on pull requests, before releases, and daily. It also
+queries OSV for every module selected by `go list -m all`, including transitive
+test/tool dependencies and upstream versions of locally patched modules.
+Run `python3 scripts/audit-modules.py` locally with network access; only
+module names and versions are sent to OSV. An audit error fails the check.
+Update the Go version in `go.mod` and the Go image digests in the Dockerfiles
+when adopting Go security patches.
+
+The application uses the permissions of its active Docker context. Give it access
+only to daemons you intend to manage. Mounting a Docker socket into a container
+gives that container control over the daemon.
+
+## Security and server deployment
+
+Use a specific reviewed release or an internally approved build. Releases older
+than v1.0.1 predate these security fixes and are refused by the installer. A clean audit
+means no known findings in the database at that time; it is not a guarantee
+against unknown defects. Keep the server's Docker Engine, containerd/runc,
+Docker CLI/Compose, SSH, OS and terminal emulator patched separately.
+
+For deployment, obtain the archive hash through your approved channel and set
+`LAZYDOCKER_SHA256` when running the installer. A mismatch with either the
+manifest or archive fails installation. GitHub release jobs produce a **draft**,
+scan every executable, and attest the archives and manifest. Publish the draft
+only after the job succeeds. A downloaded archive can be verified with:
+
+```sh
+gh attestation verify lazydocker2_Linux_x86_64.tar.gz --repo EugenePixelpelx/lazydocker2
+```
+
+For the intended server workflow, log in over SSH and use the server's local
+Docker socket under an authorized administrator account. Docker access itself
+is privileged; the `-p` project filter is not an authorization boundary.
+
+Remote connections require SSH or verified TLS. Plain TCP, skipped certificate
+verification, malformed contexts and missing endpoints fail instead of falling
+back to another daemon. The SDK and Docker subprocesses use the same selected
+context. Legacy `DOCKER_API_VERSION` overrides are ignored by both so they can
+negotiate a supported version.
+
+The main panel retains at most 10,000 logical lines and 524,288 cells; individual
+lines are truncated after 4,096 cells. Search operates on retained history.
+Text log views remove terminal control sequences except bounded SGR colors,
+tabs and newlines. Interactive attach/exec is a full terminal session and should
+only be used with trusted containers. Custom commands and configuration are
+executable administrative code and must come from a trusted source.
+
+Configuration and debug logs are created with mode 0600 (POSIX); existing
+regular files are tightened too. Writable-by-others configuration directories
+and file symlinks are rejected. Config writes replace the whole file atomically.
+Avoid enabling debug logging on production systems unless needed, because
+commands and command output can contain sensitive data.
 
 ## Documentation
 

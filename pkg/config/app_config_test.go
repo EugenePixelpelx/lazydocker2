@@ -8,6 +8,7 @@ import (
 )
 
 func TestDockerComposeCommandNoFiles(t *testing.T) {
+	t.Setenv("CONFIG_DIR", t.TempDir())
 	composeFiles := []string{}
 	conf, err := NewAppConfig("name", "version", "commit", "date", "buildSource", false, composeFiles, "projectDir", "")
 	if err != nil {
@@ -22,6 +23,7 @@ func TestDockerComposeCommandNoFiles(t *testing.T) {
 }
 
 func TestDockerComposeCommandSingleFile(t *testing.T) {
+	t.Setenv("CONFIG_DIR", t.TempDir())
 	composeFiles := []string{"one.yml"}
 	conf, err := NewAppConfig("name", "version", "commit", "date", "buildSource", false, composeFiles, "projectDir", "")
 	if err != nil {
@@ -29,13 +31,14 @@ func TestDockerComposeCommandSingleFile(t *testing.T) {
 	}
 
 	actual := conf.UserConfig.CommandTemplates.DockerCompose
-	expected := "docker compose -f one.yml"
+	expected := "docker compose -f \"one.yml\""
 	if actual != expected {
 		t.Fatalf("Expected %s but got %s", expected, actual)
 	}
 }
 
 func TestDockerComposeCommandMultipleFiles(t *testing.T) {
+	t.Setenv("CONFIG_DIR", t.TempDir())
 	composeFiles := []string{"one.yml", "two.yml", "three.yml"}
 	conf, err := NewAppConfig("name", "version", "commit", "date", "buildSource", false, composeFiles, "projectDir", "")
 	if err != nil {
@@ -43,13 +46,14 @@ func TestDockerComposeCommandMultipleFiles(t *testing.T) {
 	}
 
 	actual := conf.UserConfig.CommandTemplates.DockerCompose
-	expected := "docker compose -f one.yml -f two.yml -f three.yml"
+	expected := "docker compose -f \"one.yml\" -f \"two.yml\" -f \"three.yml\""
 	if actual != expected {
 		t.Fatalf("Expected %s but got %s", expected, actual)
 	}
 }
 
 func TestWritingToConfigFile(t *testing.T) {
+	t.Setenv("CONFIG_DIR", t.TempDir())
 	// init the AppConfig
 	emptyComposeFiles := []string{}
 	conf, err := NewAppConfig("name", "version", "commit", "date", "buildSource", false, emptyComposeFiles, "projectDir", "")
@@ -95,4 +99,23 @@ func TestWritingToConfigFile(t *testing.T) {
 
 	// modifying an existing file that already has 'ConfirmOnQuit'
 	testFn(t, conf, false)
+}
+
+func TestWritingShorterConfigurationDoesNotRetainOldData(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/config.yml"
+	if err := os.WriteFile(path, []byte("confirmOnQuit: true\ncustomCommands:\n  containers:\n    - name: old\n      command: old-command\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := &AppConfig{ConfigDir: dir}
+	if err := config.WriteToUserConfig(func(c *UserConfig) error { *c = UserConfig{}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "{}\n" {
+		t.Fatalf("unexpected remaining config: %q", content)
+	}
 }

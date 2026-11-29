@@ -2,15 +2,16 @@ package presentation
 
 import (
 	"fmt"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
 
-	"github.com/docker/docker/api/types/container"
 	"github.com/fatih/color"
 	"github.com/jesseduffield/lazydocker/pkg/commands"
 	"github.com/jesseduffield/lazydocker/pkg/config"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
+	"github.com/moby/moby/api/types/container"
 	"github.com/samber/lo"
 )
 
@@ -30,7 +31,7 @@ func displayContainerImage(container *commands.Container) string {
 }
 
 func displayPorts(c *commands.Container) string {
-	portStrings := lo.Map(c.Container.Ports, func(port container.Port, _ int) string {
+	portStrings := lo.Map(c.Container.Ports, func(port container.PortSummary, _ int) string {
 		if port.PublicPort == 0 {
 			return fmt.Sprintf("%d/%s", port.PrivatePort, port.Type)
 		}
@@ -38,11 +39,11 @@ func displayPorts(c *commands.Container) string {
 		// docker ps will show '0.0.0.0:80->80/tcp' but we'll show
 		// '80->80/tcp' instead to save space (unless the IP is something other than
 		// 0.0.0.0)
-		ipString := ""
-		if port.IP != "0.0.0.0" {
-			ipString = port.IP + ":"
+		hostPort := strconv.Itoa(int(port.PublicPort))
+		if port.IP.IsValid() && !port.IP.IsUnspecified() {
+			hostPort = net.JoinHostPort(port.IP.String(), hostPort)
 		}
-		return fmt.Sprintf("%s%d->%d/%s", ipString, port.PublicPort, port.PrivatePort, port.Type)
+		return fmt.Sprintf("%s->%d/%s", hostPort, port.PrivatePort, port.Type)
 	})
 
 	// sorting because the order of the ports is not deterministic
@@ -54,7 +55,7 @@ func displayPorts(c *commands.Container) string {
 
 // getContainerDisplayStatus returns the colored status of the container
 func getContainerDisplayStatus(guiConfig *config.GuiConfig, c *commands.Container) string {
-	shortStatusMap := map[string]string{
+	shortStatusMap := map[container.ContainerState]string{
 		"paused":     "P",
 		"exited":     "X",
 		"created":    "C",
@@ -64,7 +65,7 @@ func getContainerDisplayStatus(guiConfig *config.GuiConfig, c *commands.Containe
 		"dead":       "D",
 	}
 
-	iconStatusMap := map[string]rune{
+	iconStatusMap := map[container.ContainerState]rune{
 		"paused":     '◫',
 		"exited":     '⨯',
 		"created":    '+',
@@ -83,7 +84,7 @@ func getContainerDisplayStatus(guiConfig *config.GuiConfig, c *commands.Containe
 	case "long":
 		fallthrough
 	default:
-		containerState = c.Container.State
+		containerState = string(c.Container.State)
 	}
 
 	return utils.ColoredString(containerState, getContainerColor(c))
@@ -112,7 +113,7 @@ func getHealthStatus(guiConfig *config.GuiConfig, c *commands.Container) string 
 		return ""
 	}
 
-	healthStatusColorMap := map[string]color.Attribute{
+	healthStatusColorMap := map[container.HealthStatus]color.Attribute{
 		"healthy":   color.FgGreen,
 		"unhealthy": color.FgRed,
 		"starting":  color.FgYellow,
@@ -122,13 +123,13 @@ func getHealthStatus(guiConfig *config.GuiConfig, c *commands.Container) string 
 		return ""
 	}
 
-	shortHealthStatusMap := map[string]string{
+	shortHealthStatusMap := map[container.HealthStatus]string{
 		"healthy":   "H",
 		"unhealthy": "U",
 		"starting":  "S",
 	}
 
-	iconHealthStatusMap := map[string]rune{
+	iconHealthStatusMap := map[container.HealthStatus]rune{
 		"healthy":   '✔',
 		"unhealthy": '?',
 		"starting":  '…',
@@ -143,7 +144,7 @@ func getHealthStatus(guiConfig *config.GuiConfig, c *commands.Container) string 
 	case "long":
 		fallthrough
 	default:
-		healthStatus = c.Details.State.Health.Status
+		healthStatus = string(c.Details.State.Health.Status)
 	}
 
 	if healthStatusColor, ok := healthStatusColorMap[c.Details.State.Health.Status]; ok {

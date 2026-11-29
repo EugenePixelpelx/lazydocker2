@@ -8,12 +8,12 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/fatih/color"
 	"github.com/jesseduffield/lazydocker/pkg/commands"
 	"github.com/jesseduffield/lazydocker/pkg/tasks"
+	"github.com/jesseduffield/lazydocker/pkg/terminal"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
+	"github.com/moby/moby/client"
 )
 
 func (gui *Gui) renderContainerLogsToMain(container *commands.Container) tasks.TaskFunc {
@@ -56,7 +56,7 @@ func (gui *Gui) renderContainerLogsToMainAux(container *commands.Container, ctx 
 				gui.Log.Error(err)
 				return
 			}
-			if result.State.Running {
+			if result.State != nil && result.State.Running {
 				return
 			}
 		}
@@ -68,10 +68,14 @@ func (gui *Gui) renderLogsToStdout(container *commands.Container) {
 	defer signal.Stop(stop)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	signal.Notify(stop, os.Interrupt)
 	go func() {
-		signal.Notify(stop, os.Interrupt)
-		<-stop
-		cancel()
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
 	}()
 
 	if err := gui.g.Suspend(); err != nil {
@@ -105,7 +109,8 @@ func (gui *Gui) promptToReturn() {
 }
 
 func (gui *Gui) writeContainerLogs(ctr *commands.Container, ctx context.Context, writer io.Writer) error {
-	readCloser, err := gui.DockerCommand.Client.ContainerLogs(ctx, ctr.ID, container.LogsOptions{
+	writer = terminal.NewLogWriter(writer)
+	readCloser, err := gui.DockerCommand.Client.ContainerLogs(ctx, ctr.ID, client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Timestamps: gui.Config.UserConfig.Logs.Timestamps,
@@ -142,7 +147,7 @@ func (gui *Gui) writeContainerLogs(ctr *commands.Container, ctx context.Context,
 			return err
 		}
 	} else {
-		_, err = stdcopy.StdCopy(writer, writer, readCloser)
+		err = terminal.CopyDockerLogs(writer, readCloser)
 		if err != nil {
 			return err
 		}

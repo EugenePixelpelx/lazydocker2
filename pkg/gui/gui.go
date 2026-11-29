@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types/events"
+	"github.com/moby/moby/client"
 
 	"github.com/go-errors/errors"
 
@@ -344,13 +344,13 @@ func (gui *Gui) listenForEvents(ctx context.Context, refresh func()) {
 
 outer:
 	for {
-		messageChan, errChan := gui.DockerCommand.Client.Events(context.Background(), events.ListOptions{})
+		events := gui.DockerCommand.Client.Events(ctx, client.EventsListOptions{})
 
 		if errorCount > 0 {
 			select {
 			case <-ctx.Done():
 				return
-			case err := <-errChan:
+			case err := <-events.Err:
 				onError(err)
 				continue outer
 			default:
@@ -370,14 +370,14 @@ outer:
 			select {
 			case <-ctx.Done():
 				return
-			case message := <-messageChan:
+			case message := <-events.Messages:
 				// We could be more granular about what events should trigger which refreshes.
 				// At the moment it's pretty efficient though, and it might not be worth
 				// the maintenance burden of mapping specific events to specific refreshes
 				refresh()
 
 				gui.Log.Infof("received event of type: %s", message.Type)
-			case err := <-errChan:
+			case err := <-events.Err:
 				onError(err)
 				continue outer
 			}

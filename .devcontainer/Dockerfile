@@ -1,11 +1,4 @@
-FROM mcr.microsoft.com/devcontainers/go:bullseye
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
 
-RUN apt-get update && apt-get install -y \
-      curl \
-      git \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN go install mvdan.cc/gofumpt@latest
-ENV PATH="/root/go/bin:${PATH}"
-RUN curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.50.0
-RUN golangci-lint --version
+RUN useradd --create-home --uid 1000 --shell /bin/bash vscode
+RUN GOTOOLCHAIN=local go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0

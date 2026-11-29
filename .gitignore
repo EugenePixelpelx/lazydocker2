@@ -4,3 +4,6 @@ Lazydocker.code-workspace
 .vscode
 .idea
 dist/
+
+.DS_Store
+__pycache__/

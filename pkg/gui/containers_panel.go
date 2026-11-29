@@ -3,10 +3,12 @@ package gui
 import (
 	"context"
 	"fmt"
+	"net"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
 	"github.com/fatih/color"
 	"github.com/jesseduffield/gocui"
 	"github.com/jesseduffield/lazydocker/pkg/commands"
@@ -16,6 +18,8 @@ import (
 	"github.com/jesseduffield/lazydocker/pkg/gui/types"
 	"github.com/jesseduffield/lazydocker/pkg/tasks"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/samber/lo"
 )
 
@@ -68,7 +72,7 @@ func (gui *Gui) getContainersPanel() *panels.SideListPanel[*commands.Container] 
 				// where a container restarts but the new logs don't get read.
 				// Note that this might be jarring if we have a lot of logs and the container
 				// restarts a lot, so let's keep an eye on it.
-				return "containers-" + container.ID + "-" + container.Container.State
+				return "containers-" + container.ID + "-" + string(container.Container.State)
 			},
 		},
 		ListPanel: panels.ListPanel[*commands.Container]{
@@ -122,7 +126,7 @@ func (gui *Gui) getContainersPanel() *panels.SideListPanel[*commands.Container] 
 	}
 }
 
-var containerStates = map[string]int{
+var containerStates = map[container.ContainerState]int{
 	"running": 1,
 	"exited":  2,
 	"created": 3,
@@ -210,7 +214,7 @@ func (gui *Gui) containerConfigStr(container *commands.Container) string {
 	}
 
 	output += utils.WithPadding("Ports: ", padding)
-	if len(container.Details.NetworkSettings.Ports) > 0 {
+	if container.Details.NetworkSettings != nil && len(container.Details.NetworkSettings.Ports) > 0 {
 		output += "\n"
 		for k, v := range container.Details.NetworkSettings.Ports {
 			for _, host := range v {
@@ -325,7 +329,7 @@ func (gui *Gui) handleContainersRemoveMenu(g *gocui.Gui, v *gocui.View) error {
 		return nil
 	}
 
-	handleMenuPress := func(configOptions container.RemoveOptions) error {
+	handleMenuPress := func(configOptions client.ContainerRemoveOptions) error {
 		return gui.WithWaitingStatus(gui.Tr.RemovingStatus, func() error {
 			if err := ctr.Remove(configOptions); err != nil {
 				if commands.HasErrorCode(err, commands.MustStopContainer) {
@@ -345,11 +349,11 @@ func (gui *Gui) handleContainersRemoveMenu(g *gocui.Gui, v *gocui.View) error {
 	menuItems := []*types.MenuItem{
 		{
 			LabelColumns: []string{gui.Tr.Remove, "docker rm " + ctr.ID[1:10]},
-			OnPress:      func() error { return handleMenuPress(container.RemoveOptions{}) },
+			OnPress:      func() error { return handleMenuPress(client.ContainerRemoveOptions{}) },
 		},
 		{
 			LabelColumns: []string{gui.Tr.RemoveWithVolumes, "docker rm --volumes " + ctr.ID[1:10]},
-			OnPress:      func() error { return handleMenuPress(container.RemoveOptions{RemoveVolumes: true}) },
+			OnPress:      func() error { return handleMenuPress(client.ContainerRemoveOptions{RemoveVolumes: true}) },
 		},
 	}
 
@@ -463,14 +467,8 @@ func (gui *Gui) handleContainersExecShell(g *gocui.Gui, v *gocui.View) error {
 }
 
 func (gui *Gui) containerExecShell(container *commands.Container) error {
-	commandObject := gui.DockerCommand.NewCommandObject(commands.CommandObject{
-		Container: container,
-	})
-
-	// TODO: use SDK
-	resolvedCommand := utils.ApplyTemplate("docker exec -it {{ .Container.ID }} /bin/sh -c 'eval $(grep ^$(id -un): /etc/passwd | cut -d : -f 7-)'", commandObject)
-	// attach and return the subprocess error
-	cmd := gui.OSCommand.ExecutableFromString(resolvedCommand)
+	// The shell runs inside the container. Keep its ID a distinct host argument.
+	cmd := gui.OSCommand.NewCmd("docker", "exec", "-it", container.ID, "/bin/sh", "-c", "exec /bin/sh")
 	return gui.runSubprocess(cmd)
 }
 
@@ -507,7 +505,7 @@ func (gui *Gui) handleRemoveContainers() error {
 	return gui.createConfirmationPanel(gui.Tr.Confirm, gui.Tr.ConfirmRemoveContainers, func(g *gocui.Gui, v *gocui.View) error {
 		return gui.WithWaitingStatus(gui.Tr.RemovingStatus, func() error {
 			for _, ctr := range gui.Panels.Containers.List.GetAllItems() {
-				if err := ctr.Remove(container.RemoveOptions{Force: true}); err != nil {
+				if err := ctr.Remove(client.ContainerRemoveOptions{Force: true}); err != nil {
 					gui.Log.Error(err)
 				}
 			}
@@ -533,7 +531,7 @@ func (gui *Gui) handleContainersBulkCommand(g *gocui.Gui, v *gocui.View) error {
 		},
 	}
 
-	bulkCommands := append(baseBulkCommands, gui.Config.UserConfig.BulkCommands.Containers...)
+	bulkCommands := slices.Concat(baseBulkCommands, gui.Config.UserConfig.BulkCommands.Containers)
 	commandObject := gui.DockerCommand.NewCommandObject(commands.CommandObject{})
 
 	return gui.createBulkCommandMenu(bulkCommands, commandObject)
@@ -556,13 +554,13 @@ func (gui *Gui) openContainerInBrowser(ctr *commands.Container) error {
 	}
 	// skip if the first port is not published
 	port := ctr.Container.Ports[0]
-	if port.IP == "" {
+	if !port.IP.IsValid() || port.PublicPort == 0 {
 		return nil
 	}
-	ip := port.IP
-	if ip == "0.0.0.0" {
+	ip := port.IP.String()
+	if port.IP.IsUnspecified() {
 		ip = "localhost"
 	}
-	link := fmt.Sprintf("http://%s:%d/", ip, port.PublicPort)
+	link := "http://" + net.JoinHostPort(ip, strconv.Itoa(int(port.PublicPort))) + "/"
 	return gui.OSCommand.OpenLink(link)
 }

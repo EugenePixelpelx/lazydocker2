@@ -40,6 +40,10 @@ type View struct {
 	rx, ry         int      // Read() offsets
 	wx, wy         int      // Write() offsets
 	lines          [][]cell // All the data
+	// Optional limits for non-editable streaming views. Zero means unlimited.
+	MaxBufferCells int
+	MaxBufferLines int
+	MaxLineCells   int
 	outMode        OutputMode
 	// The y position of the first line of a range selection.
 	// This is not relative to the view's origin: it is relative to the first line
@@ -719,7 +723,26 @@ func (v *View) writeRunes(p []rune) {
 	// Fill with empty cells, if writing outside current view buffer
 	v.makeWriteable(v.wx, v.wy)
 
-	for _, r := range p {
+	lineLimit := v.MaxLineCells
+	if v.MaxBufferCells > 0 && (lineLimit == 0 || lineLimit > v.MaxBufferCells) {
+		lineLimit = v.MaxBufferCells
+	}
+	for index, r := range p {
+		// Bound temporary growth even when a caller passes a large Write.
+		if index%1024 == 0 {
+			v.trimBuffer()
+		}
+		if lineLimit > 0 && v.wx >= lineLimit && r != '\n' && r != '\r' {
+			// Consume escape sequences so a truncated line cannot corrupt parser state.
+			escape, err := v.ei.parseOne(r)
+			if err != nil {
+				v.ei.reset()
+			}
+			if !escape && len(v.lines[v.wy]) > 0 {
+				v.lines[v.wy][len(v.lines[v.wy])-1].chr = '…'
+			}
+			continue
+		}
 		switch r {
 		case '\n':
 			if c, ok := v.readCell(v.wx+1, v.wy); !ok || c.chr == 0 {
@@ -748,12 +771,16 @@ func (v *View) writeRunes(p []rune) {
 			if cells == nil {
 				continue
 			}
+			if lineLimit > 0 && len(cells) > lineLimit-v.wx {
+				cells = cells[:max(0, lineLimit-v.wx)]
+			}
 			v.writeCells(v.wx, v.wy, cells)
 			if moveCursor {
 				v.wx += len(cells)
 			}
 		}
 	}
+	v.trimBuffer()
 }
 
 // exported functions use the mutex. Non-exported functions are for internal use
@@ -1130,6 +1157,10 @@ func (v *View) refreshViewLines(maxX int) {
 			}
 			lineIdx++
 		}
+	}
+	if lineIdx < len(v.viewLines) {
+		clear(v.viewLines[lineIdx:])
+		v.viewLines = v.viewLines[:lineIdx]
 	}
 	if !v.HasLoader {
 		v.tainted = false

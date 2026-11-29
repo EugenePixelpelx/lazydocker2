@@ -13,10 +13,14 @@
 package config
 
 import (
+	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
+
+	"github.com/jesseduffield/lazydocker/pkg/utils"
 
 	"github.com/OpenPeeDeeP/xdg"
 	"github.com/jesseduffield/yaml"
@@ -321,12 +325,16 @@ type CustomCommand struct {
 	// option where the output plays in the main panel.
 	Attach bool `yaml:"attach"`
 
+	// Interactive enables raw terminal I/O for a trusted custom attach/exec
+	// session. Ordinary attached command output is filtered as text by default.
+	Interactive bool `yaml:"interactive,omitempty"`
+
 	// Shell indicates whether to invoke the Command on a shell or not.
 	// Example of a bash invoked command: `/bin/bash -c "{Command}".
 	Shell bool `yaml:"shell"`
 
 	// Command is the command we want to run. We can use the go templates here as
-	// well. One example might be `{{ .DockerCompose }} exec {{ .Service.Name }}
+	// well. One example might be `{{ .DockerCompose }} exec {{ quote .Service.Name }}
 	// /bin/sh`
 	Command string `yaml:"command"`
 
@@ -386,22 +394,22 @@ func GetDefaultConfig() UserConfig {
 		},
 		CommandTemplates: CommandTemplatesConfig{
 			DockerCompose:            "docker compose",
-			RestartService:           "{{ .DockerCompose }} restart {{ .Service.Name }}",
-			StartService:             "{{ .DockerCompose }} start {{ .Service.Name }}",
+			RestartService:           "{{ .DockerCompose }} restart {{ quote .Service.Name }}",
+			StartService:             "{{ .DockerCompose }} start {{ quote .Service.Name }}",
 			Up:                       "{{ .DockerCompose }} up -d",
 			Down:                     "{{ .DockerCompose }} down",
 			DownWithVolumes:          "{{ .DockerCompose }} down --volumes",
-			UpService:                "{{ .DockerCompose }} up -d {{ .Service.Name }}",
-			RebuildService:           "{{ .DockerCompose }} up -d --build {{ .Service.Name }}",
-			RecreateService:          "{{ .DockerCompose }} up -d --force-recreate {{ .Service.Name }}",
-			StopService:              "{{ .DockerCompose }} stop {{ .Service.Name }}",
-			ServiceLogs:              "{{ .DockerCompose }} logs --since=60m --follow {{ .Service.Name }}",
-			ViewServiceLogs:          "{{ .DockerCompose }} logs --follow {{ .Service.Name }}",
+			UpService:                "{{ .DockerCompose }} up -d {{ quote .Service.Name }}",
+			RebuildService:           "{{ .DockerCompose }} up -d --build {{ quote .Service.Name }}",
+			RecreateService:          "{{ .DockerCompose }} up -d --force-recreate {{ quote .Service.Name }}",
+			StopService:              "{{ .DockerCompose }} stop {{ quote .Service.Name }}",
+			ServiceLogs:              "{{ .DockerCompose }} logs --since=60m --follow {{ quote .Service.Name }}",
+			ViewServiceLogs:          "{{ .DockerCompose }} logs --follow {{ quote .Service.Name }}",
 			AllLogs:                  "{{ .DockerCompose }} logs --tail=300 --follow",
 			ViewAllLogs:              "{{ .DockerCompose }} logs",
 			DockerComposeConfig:      "{{ .DockerCompose }} config",
 			CheckDockerComposeConfig: "{{ .DockerCompose }} config --quiet",
-			ServiceTop:               "{{ .DockerCompose }} top {{ .Service.Name }}",
+			ServiceTop:               "{{ .DockerCompose }} top {{ quote .Service.Name }}",
 		},
 		CustomCommands: CustomCommands{
 			Containers: []CustomCommand{},
@@ -505,7 +513,9 @@ func NewAppConfig(name, version, commit, date string, buildSource string, debugg
 
 	// Pass compose files as individual -f flags to docker compose
 	if len(composeFiles) > 0 {
-		userConfig.CommandTemplates.DockerCompose += " -f " + strings.Join(composeFiles, " -f ")
+		for _, file := range composeFiles {
+			userConfig.CommandTemplates.DockerCompose += " -f " + utils.QuoteCommandArgument(file)
+		}
 	}
 
 	appConfig := &AppConfig{
@@ -545,7 +555,7 @@ func configDir(projectName string) string {
 func findOrCreateConfigDir(projectName string) (string, error) {
 	folder := configDir(projectName)
 
-	err := os.MkdirAll(folder, 0o755)
+	err := utils.EnsurePrivateDirectory(folder)
 	if err != nil {
 		return "", err
 	}
@@ -562,27 +572,27 @@ func loadUserConfigWithDefaults(configDir string) (*UserConfig, error) {
 func loadUserConfig(configDir string, base *UserConfig) (*UserConfig, error) {
 	fileName := filepath.Join(configDir, "config.yml")
 
-	if _, err := os.Stat(fileName); err != nil {
-		if os.IsNotExist(err) {
-			file, err := os.Create(fileName)
-			if err != nil {
-				return nil, err
-			}
-			file.Close()
-		} else {
-			return nil, err
-		}
-	}
-
-	content, err := os.ReadFile(fileName)
+	file, err := utils.OpenPrivateFile(fileName, os.O_RDONLY)
 	if err != nil {
 		return nil, err
+	}
+	defer file.Close()
+	// User configuration is small. Reject accidental or hostile oversized files.
+	content, err := io.ReadAll(io.LimitReader(file, 1024*1024+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(content) > 1024*1024 {
+		return nil, fmt.Errorf("configuration exceeds 1 MiB")
 	}
 
 	if err := yaml.Unmarshal(content, base); err != nil {
 		return nil, err
 	}
 
+	if err := validateCommandTemplates(base); err != nil {
+		return nil, err
+	}
 	return base, nil
 }
 
@@ -600,12 +610,27 @@ func (c *AppConfig) WriteToUserConfig(updateConfig func(*UserConfig) error) erro
 		return err
 	}
 
-	file, err := os.OpenFile(c.ConfigFilename(), os.O_WRONLY|os.O_CREATE, 0o666)
+	var content bytes.Buffer
+	if err := yaml.NewEncoder(&content).Encode(userConfig); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(c.ConfigDir, ".config-*")
 	if err != nil {
 		return err
 	}
-
-	return yaml.NewEncoder(file).Encode(userConfig)
+	defer os.Remove(file.Name())
+	if _, err := file.Write(content.Bytes()); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), c.ConfigFilename())
 }
 
 // ConfigFilename returns the filename of the current config file

@@ -53,7 +53,7 @@ func (gui *Gui) getServicesPanel() *panels.SideListPanel[*commands.Service] {
 				if service.Container == nil {
 					return "services-" + service.ID
 				}
-				return "services-" + service.ID + "-" + service.Container.ID + "-" + service.Container.Container.State
+				return "services-" + service.ID + "-" + service.Container.ID + "-" + string(service.Container.Container.State)
 			},
 		},
 		ListPanel: panels.ListPanel[*commands.Service]{
@@ -316,7 +316,7 @@ func (gui *Gui) handleServiceAttach(g *gocui.Gui, v *gocui.View) error {
 		return gui.createErrorPanel(err.Error())
 	}
 
-	return gui.runSubprocess(c)
+	return gui.runLogSubprocess(c)
 }
 
 func (gui *Gui) handleServiceRenderLogsToMain(g *gocui.Gui, v *gocui.View) error {
@@ -330,7 +330,7 @@ func (gui *Gui) handleServiceRenderLogsToMain(g *gocui.Gui, v *gocui.View) error
 		return gui.createErrorPanel(err.Error())
 	}
 
-	return gui.runSubprocess(c)
+	return gui.runLogSubprocess(c)
 }
 
 func (gui *Gui) handleProjectUp(g *gocui.Gui, v *gocui.View) error {
@@ -466,7 +466,7 @@ func (gui *Gui) handleServiceRestartMenu(g *gocui.Gui, v *gocui.View) error {
 				gui.DockerCommand.NewCommandObject(commands.CommandObject{Service: service}),
 			),
 			onPress: func() error {
-				return gui.runSubprocess(gui.OSCommand.RunCustomCommand(rebuildCommand))
+				return gui.runLogSubprocess(gui.OSCommand.ExecutableFromString(rebuildCommand))
 			},
 		},
 	}

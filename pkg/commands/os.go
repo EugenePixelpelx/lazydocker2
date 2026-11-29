@@ -16,7 +16,6 @@ import (
 	"github.com/jesseduffield/kill"
 	"github.com/jesseduffield/lazydocker/pkg/config"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
-	"github.com/mgutz/str"
 	"github.com/sirupsen/logrus"
 )
 
@@ -86,13 +85,23 @@ func (c *OSCommand) RunExecutable(cmd *exec.Cmd) error {
 
 // ExecutableFromString takes a string like `docker ps -a` and returns an executable command for it
 func (c *OSCommand) ExecutableFromString(commandStr string) *exec.Cmd {
-	splitCmd := str.ToArgv(commandStr)
+	splitCmd, err := commandArgs(commandStr)
+	if err != nil {
+		cmd := exec.Command("")
+		cmd.Err = err
+		return cmd
+	}
 	return c.NewCmd(splitCmd[0], splitCmd[1:]...)
 }
 
 // Same as ExecutableFromString but cancellable via a context
 func (c *OSCommand) ExecutableFromStringContext(ctx context.Context, commandStr string) *exec.Cmd {
-	splitCmd := str.ToArgv(commandStr)
+	splitCmd, err := commandArgs(commandStr)
+	if err != nil {
+		cmd := exec.Command("")
+		cmd.Err = err
+		return cmd
+	}
 	return exec.CommandContext(ctx, splitCmd[0], splitCmd[1:]...)
 }
 
