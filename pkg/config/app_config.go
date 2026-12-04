@@ -657,7 +657,7 @@ func EncodeAllFields(w io.Writer, userConfig *UserConfig) error {
 
 func allFields(value reflect.Value) interface{} {
 	switch value.Kind() {
-	case reflect.Ptr:
+	case reflect.Pointer:
 		if value.IsNil() {
 			return nil
 		}
