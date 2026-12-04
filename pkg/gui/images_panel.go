@@ -77,9 +77,9 @@ func (gui *Gui) renderImageConfigTask(image *commands.Image) tasks.TaskFunc {
 func (gui *Gui) imageConfigStr(image *commands.Image) string {
 	padding := 10
 	output := ""
-	output += utils.WithPadding("Name: ", padding) + image.Name + "\n"
+	output += utils.WithPadding("Name: ", padding) + utils.PrintableLine(image.Name) + "\n"
 	output += utils.WithPadding("ID: ", padding) + image.Image.ID + "\n"
-	output += utils.WithPadding("Tags: ", padding) + utils.ColoredString(strings.Join(image.Image.RepoTags, ", "), color.FgGreen) + "\n"
+	output += utils.WithPadding("Tags: ", padding) + utils.ColoredString(utils.PrintableLine(strings.Join(image.Image.RepoTags, ", ")), color.FgGreen) + "\n"
 	output += utils.WithPadding("Size: ", padding) + utils.FormatDecimalBytes(int(image.Image.Size)) + "\n"
 	output += utils.WithPadding("Created: ", padding) + fmt.Sprintf("%v", time.Unix(image.Image.Created, 0).Format(time.RFC1123)) + "\n"
 
@@ -132,7 +132,7 @@ func (gui *Gui) handleImagesRemoveMenu(g *gocui.Gui, v *gocui.View) error {
 		return nil
 	}
 
-	shortSha := img.ID[7:17]
+	shortSha := utils.SafeTruncate(strings.TrimPrefix(img.ID, "sha256:"), 10)
 
 	// TODO: have a way of toggling in a menu instead of showing each permutation as a separate menu item
 	options := []*removeImageOption{

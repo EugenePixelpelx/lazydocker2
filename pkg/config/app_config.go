@@ -18,12 +18,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/jesseduffield/lazydocker/pkg/utils"
 
 	"github.com/OpenPeeDeeP/xdg"
-	"github.com/jesseduffield/yaml"
+	"gopkg.in/yaml.v2"
 )
 
 // UserConfig holds all of the user-configurable options
@@ -555,6 +557,20 @@ func configDir(projectName string) string {
 func findOrCreateConfigDir(projectName string) (string, error) {
 	folder := configDir(projectName)
 
+	if os.Getenv("CONFIG_DIR") != "" {
+		absolute, err := filepath.Abs(folder)
+		if err != nil {
+			return "", err
+		}
+		folder = absolute
+	}
+	// Without HOME the default location is relative, and the configuration,
+	// which holds commands, would come from whichever directory the program
+	// is started in.
+	if !filepath.IsAbs(folder) {
+		return "", fmt.Errorf("cannot locate the configuration directory: set HOME or CONFIG_DIR")
+	}
+
 	err := utils.EnsurePrivateDirectory(folder)
 	if err != nil {
 		return "", err
@@ -631,6 +647,44 @@ func (c *AppConfig) WriteToUserConfig(updateConfig func(*UserConfig) error) erro
 		return err
 	}
 	return os.Rename(file.Name(), c.ConfigFilename())
+}
+
+// EncodeAllFields writes the configuration as YAML including the fields that
+// are tagged omitempty and currently empty, which a plain encoder leaves out.
+func EncodeAllFields(w io.Writer, userConfig *UserConfig) error {
+	return yaml.NewEncoder(w).Encode(allFields(reflect.ValueOf(userConfig)))
+}
+
+func allFields(value reflect.Value) interface{} {
+	switch value.Kind() {
+	case reflect.Ptr:
+		if value.IsNil() {
+			return nil
+		}
+		return allFields(value.Elem())
+	case reflect.Struct:
+		fields := yaml.MapSlice{}
+		for i := 0; i < value.NumField(); i++ {
+			field := value.Type().Field(i)
+			name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+			if name == "-" || !field.IsExported() {
+				continue
+			}
+			if name == "" {
+				name = strings.ToLower(field.Name)
+			}
+			fields = append(fields, yaml.MapItem{Key: name, Value: allFields(value.Field(i))})
+		}
+		return fields
+	case reflect.Slice:
+		items := make([]interface{}, value.Len())
+		for i := range items {
+			items[i] = allFields(value.Index(i))
+		}
+		return items
+	default:
+		return value.Interface()
+	}
 }
 
 // ConfigFilename returns the filename of the current config file

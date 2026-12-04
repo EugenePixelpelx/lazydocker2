@@ -19,7 +19,7 @@ func GetContainerDisplayStrings(guiConfig *config.GuiConfig, container *commands
 	return []string{
 		getContainerDisplayStatus(guiConfig, container),
 		getContainerDisplaySubstatus(guiConfig, container),
-		container.Name,
+		utils.PrintableLine(container.Name),
 		getDisplayCPUPerc(container),
 		utils.ColoredString(displayPorts(container), color.FgYellow),
 		utils.ColoredString(displayContainerImage(container), color.FgMagenta),
@@ -27,13 +27,13 @@ func GetContainerDisplayStrings(guiConfig *config.GuiConfig, container *commands
 }
 
 func displayContainerImage(container *commands.Container) string {
-	return strings.TrimPrefix(container.Container.Image, "sha256:")
+	return utils.PrintableLine(strings.TrimPrefix(container.Container.Image, "sha256:"))
 }
 
 func displayPorts(c *commands.Container) string {
 	portStrings := lo.Map(c.Container.Ports, func(port container.PortSummary, _ int) string {
 		if port.PublicPort == 0 {
-			return fmt.Sprintf("%d/%s", port.PrivatePort, port.Type)
+			return fmt.Sprintf("%d/%s", port.PrivatePort, utils.PrintableLine(port.Type))
 		}
 
 		// docker ps will show '0.0.0.0:80->80/tcp' but we'll show
@@ -43,7 +43,7 @@ func displayPorts(c *commands.Container) string {
 		if port.IP.IsValid() && !port.IP.IsUnspecified() {
 			hostPort = net.JoinHostPort(port.IP.String(), hostPort)
 		}
-		return fmt.Sprintf("%s->%d/%s", hostPort, port.PrivatePort, port.Type)
+		return fmt.Sprintf("%s->%d/%s", hostPort, port.PrivatePort, utils.PrintableLine(port.Type))
 	})
 
 	// sorting because the order of the ports is not deterministic

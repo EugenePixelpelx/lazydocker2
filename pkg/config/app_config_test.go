@@ -1,10 +1,12 @@
 package config
 
 import (
+	"bytes"
 	"os"
+	"strings"
 	"testing"
 
-	"github.com/jesseduffield/yaml"
+	"gopkg.in/yaml.v2"
 )
 
 func TestDockerComposeCommandNoFiles(t *testing.T) {
@@ -117,5 +119,64 @@ func TestWritingShorterConfigurationDoesNotRetainOldData(t *testing.T) {
 	}
 	if string(content) != "{}\n" {
 		t.Fatalf("unexpected remaining config: %q", content)
+	}
+}
+
+func TestEncodeAllFieldsIncludesEmptyValues(t *testing.T) {
+	userConfig := GetDefaultConfig()
+	userConfig.CustomCommands.Containers = []CustomCommand{{Name: "shell", Command: "sh"}}
+
+	var plain, all bytes.Buffer
+	if err := yaml.NewEncoder(&plain).Encode(userConfig); err != nil {
+		t.Fatal(err)
+	}
+	if err := EncodeAllFields(&all, &userConfig); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain.String(), "confirmOnQuit") || strings.Contains(plain.String(), "interactive") {
+		t.Fatalf("the plain encoder is expected to leave out empty fields:\n%s", plain.String())
+	}
+	for _, line := range []string{"confirmOnQuit: false", "  scrollPastBottom: false", "  tail: \"\"", "    interactive: false", "  maxDuration: 3m0s"} {
+		if !strings.Contains(all.String(), line+"\n") {
+			t.Fatalf("missing %q in:\n%s", line, all.String())
+		}
+	}
+
+	var decoded UserConfig
+	if err := yaml.Unmarshal(all.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	var again bytes.Buffer
+	if err := EncodeAllFields(&again, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if again.String() != all.String() {
+		t.Fatalf("encoding does not survive a round trip:\n%s", again.String())
+	}
+}
+
+func TestDefaultConfigDirectoryMustBeAbsolute(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"CONFIG_DIR", "HOME", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"} {
+		t.Setenv(name, "")
+	}
+	if _, err := NewAppConfig("lazydocker", "version", "commit", "date", "buildSource", false, nil, "projectDir", ""); err == nil {
+		t.Fatal("configuration was read from a path relative to the working directory")
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("configuration directory was created in the working directory: %v", entries)
+	}
+
+	t.Setenv("CONFIG_DIR", "relative")
+	appConfig, err := NewAppConfig("lazydocker", "version", "commit", "date", "buildSource", false, nil, "projectDir", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if appConfig.ConfigDir == "relative" {
+		t.Fatal("an explicit relative CONFIG_DIR was not made absolute")
 	}
 }

@@ -24,7 +24,7 @@ func GetServiceDisplayStrings(guiConfig *config.GuiConfig, service *commands.Ser
 		return []string{
 			utils.ColoredString(containerState, color.FgBlue),
 			"",
-			service.Name,
+			utils.PrintableLine(service.Name),
 			"",
 			"",
 			"",
@@ -35,7 +35,7 @@ func GetServiceDisplayStrings(guiConfig *config.GuiConfig, service *commands.Ser
 	return []string{
 		getContainerDisplayStatus(guiConfig, container),
 		getContainerDisplaySubstatus(guiConfig, container),
-		service.Name,
+		utils.PrintableLine(service.Name),
 		getDisplayCPUPerc(container),
 		utils.ColoredString(displayPorts(container), color.FgYellow),
 		utils.ColoredString(displayContainerImage(container), color.FgMagenta),

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -84,6 +85,7 @@ func (gui *Gui) renderLogsToStdout(container *commands.Container) {
 	}
 
 	defer func() {
+		terminal.DiscardInput(os.Stdin)
 		if err := gui.g.Resume(); err != nil {
 			gui.Log.Error(err)
 		}
@@ -99,10 +101,11 @@ func (gui *Gui) renderLogsToStdout(container *commands.Container) {
 
 func (gui *Gui) promptToReturn() {
 	if !gui.Config.UserConfig.Gui.ReturnImmediately {
-		fmt.Fprintf(os.Stdout, "\n\n%s", utils.ColoredString(gui.Tr.PressEnterToReturn, color.FgGreen))
+		// The output above can end in a color that makes text unreadable.
+		fmt.Fprintf(os.Stdout, "\x1b[0m\n\n%s", utils.ColoredString(gui.Tr.PressEnterToReturn, color.FgGreen))
 
 		// wait for enter press
-		if _, err := fmt.Scanln(); err != nil {
+		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
 			gui.Log.Error(err)
 		}
 	}

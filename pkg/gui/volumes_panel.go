@@ -61,10 +61,10 @@ func (gui *Gui) renderVolumeConfig(volume *commands.Volume) tasks.TaskFunc {
 func (gui *Gui) volumeConfigStr(volume *commands.Volume) string {
 	padding := 15
 	output := ""
-	output += utils.WithPadding("Name: ", padding) + volume.Name + "\n"
-	output += utils.WithPadding("Driver: ", padding) + volume.Volume.Driver + "\n"
-	output += utils.WithPadding("Scope: ", padding) + volume.Volume.Scope + "\n"
-	output += utils.WithPadding("Mountpoint: ", padding) + volume.Volume.Mountpoint + "\n"
+	output += utils.WithPadding("Name: ", padding) + utils.PrintableLine(volume.Name) + "\n"
+	output += utils.WithPadding("Driver: ", padding) + utils.PrintableLine(volume.Volume.Driver) + "\n"
+	output += utils.WithPadding("Scope: ", padding) + utils.PrintableLine(volume.Volume.Scope) + "\n"
+	output += utils.WithPadding("Mountpoint: ", padding) + utils.PrintableLine(volume.Volume.Mountpoint) + "\n"
 	output += utils.WithPadding("Labels: ", padding) + utils.FormatMap(padding, volume.Volume.Labels) + "\n"
 	output += utils.WithPadding("Options: ", padding) + utils.FormatMap(padding, volume.Volume.Options) + "\n"
 
@@ -120,12 +120,12 @@ func (gui *Gui) handleVolumesRemoveMenu(g *gocui.Gui, v *gocui.View) error {
 	options := []*removeVolumeOption{
 		{
 			description: gui.Tr.Remove,
-			command:     utils.WithShortSha("docker volume rm " + volume.Name),
+			command:     utils.WithShortSha("docker volume rm " + utils.PrintableLine(volume.Name)),
 			force:       false,
 		},
 		{
 			description: gui.Tr.ForceRemove,
-			command:     utils.WithShortSha("docker volume rm --force " + volume.Name),
+			command:     utils.WithShortSha("docker volume rm --force " + utils.PrintableLine(volume.Name)),
 			force:       true,
 		},
 	}

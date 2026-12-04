@@ -40,7 +40,8 @@ tar -czf "$RELEASE_FIXTURE/$asset" -C "$test_dir/archive" lazydocker2
 cp -- "$RELEASE_FIXTURE/checksums.txt" "$test_dir/valid-checksums"
 cp -- "$RELEASE_FIXTURE/$asset" "$test_dir/valid-archive"
 
-sh "$repo_dir/scripts/install.sh" v1.2.3
+sh "$repo_dir/scripts/install.sh" v1.2.3 > "$test_dir/output"
+grep -F 'checked against the release manifest only' "$test_dir/output"
 cmp "$DIR/lazydocker2" "$test_dir/archive/lazydocker2"
 test -x "$DIR/lazydocker2"
 
@@ -57,6 +58,10 @@ expect_rejection() {
 
 expect_rejection 'Usage:' latest
 expect_rejection 'predates the security fixes' v1.0.0
+expect_rejection 'predates the security fixes' v1.0.1
+expect_rejection 'predates the security fixes' v1.0.1-rc.1
+expect_rejection 'Usage:' v1.0.00
+expect_rejection 'Usage:' v01.2.3
 expect_rejection 'Usage:' $'v1.2.3\nother'
 printf 'wrong archive\n' > "$RELEASE_FIXTURE/$asset"
 expect_rejection 'SHA-256 mismatch' v1.2.3
@@ -69,6 +74,25 @@ expect_rejection 'exactly one valid SHA-256 entry' v1.2.3
 cp -- "$test_dir/valid-checksums" "$RELEASE_FIXTURE/checksums.txt"
 export LAZYDOCKER_SHA256=0000000000000000000000000000000000000000000000000000000000000000
 expect_rejection 'differs from trusted SHA-256' v1.2.3
-export LAZYDOCKER_SHA256=$(awk '{print $1}' "$test_dir/valid-checksums")
-sh "$repo_dir/scripts/install.sh" v1.2.3
-cmp "$DIR/lazydocker2" "$test_dir/archive/lazydocker2"
+export LAZYDOCKER_SHA256=
+expect_rejection 'Invalid trusted SHA-256' v1.2.3
+unset LAZYDOCKER_SHA256
+export LAZYDOCKER2_SHA256=$(awk '{print $1}' "$test_dir/valid-checksums")
+expect_rejection 'not LAZYDOCKER2_SHA256' v1.2.3
+unset LAZYDOCKER2_SHA256
+for digest in "$(awk '{print $1}' "$test_dir/valid-checksums")" "sha256:$(awk '{print toupper($1)}' "$test_dir/valid-checksums")"; do
+    LAZYDOCKER_SHA256=$digest sh "$repo_dir/scripts/install.sh" v1.2.3 > "$test_dir/output"
+    grep -F 'matches the trusted SHA-256' "$test_dir/output"
+    cmp "$DIR/lazydocker2" "$test_dir/archive/lazydocker2"
+done
+
+chmod o+w "$DIR"
+expect_rejection 'writable by other users' v1.2.3
+chmod o-w "$DIR"
+
+mkdir "$test_dir/relative"
+(
+    cd "$test_dir/relative"
+    DIR=bin sh "$repo_dir/scripts/install.sh" v1.2.3
+)
+cmp "$test_dir/relative/bin/lazydocker2" "$test_dir/archive/lazydocker2"

@@ -89,7 +89,7 @@ func UnmarshalStrict(in []byte, out interface{}) (err error) {
 	return unmarshal(in, out, true)
 }
 
-// A Decorder reads and decodes YAML values from an input stream.
+// A Decoder reads and decodes YAML values from an input stream.
 type Decoder struct {
 	strict bool
 	parser *parser
@@ -175,7 +175,7 @@ func unmarshal(in []byte, out interface{}, strict bool) (err error) {
 //                  Zero valued structs will be omitted if all their public
 //                  fields are zero, unless they implement an IsZero
 //                  method (see the IsZeroer interface type), in which
-//                  case the field will be included if that method returns true.
+//                  case the field will be excluded if IsZero returns true.
 //
 //     flow         Marshal using a flow style (useful for structs,
 //                  sequences and maps).
@@ -211,26 +211,12 @@ type Encoder struct {
 	encoder *encoder
 }
 
-// EncoderOption is an option for construcing an encoder
-type EncoderOption func(*encoder)
-
-// IncludeOmitted is for when we want to encode a struct but including fields that were marked to be omitted
-func IncludeOmitted(e *encoder) {
-	e.includeOmitted = true
-}
-
 // NewEncoder returns a new encoder that writes to w.
 // The Encoder should be closed after use to flush all data
 // to w.
-func NewEncoder(w io.Writer, opts ...EncoderOption) *Encoder {
-	encoder := newEncoderWithWriter(w)
-
-	for _, opt := range opts {
-		opt(encoder)
-	}
-
+func NewEncoder(w io.Writer) *Encoder {
 	return &Encoder{
-		encoder: encoder,
+		encoder: newEncoderWithWriter(w),
 	}
 }
 
@@ -477,4 +463,16 @@ func isZero(v reflect.Value) bool {
 		return true
 	}
 	return false
+}
+
+// FutureLineWrap globally disables line wrapping when encoding long strings.
+// This is a temporary and thus deprecated method introduced to faciliate
+// migration towards v3, which offers more control of line lengths on
+// individual encodings, and has a default matching the behavior introduced
+// by this function.
+//
+// The default formatting of v2 was erroneously changed in v2.3.0 and reverted
+// in v2.4.0, at which point this function was introduced to help migration.
+func FutureLineWrap() {
+	disableLineWrapping = true
 }

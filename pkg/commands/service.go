@@ -80,5 +80,6 @@ func (s *Service) RenderTop(ctx context.Context) (string, error) {
 		s.DockerCommand.NewCommandObject(CommandObject{Service: s}),
 	)
 
-	return s.OSCommand.RunCommandWithOutputContext(ctx, command)
+	output, err := s.OSCommand.RunCommandWithOutputContext(ctx, command)
+	return utils.PrintableText(output), err
 }

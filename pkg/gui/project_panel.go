@@ -8,12 +8,12 @@ import (
 	"github.com/fatih/color"
 	"github.com/jesseduffield/gocui"
 	"github.com/jesseduffield/lazydocker/pkg/commands"
+	"github.com/jesseduffield/lazydocker/pkg/config"
 	"github.com/jesseduffield/lazydocker/pkg/gui/panels"
 	"github.com/jesseduffield/lazydocker/pkg/gui/presentation"
 	"github.com/jesseduffield/lazydocker/pkg/tasks"
 	"github.com/jesseduffield/lazydocker/pkg/terminal"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
-	"github.com/jesseduffield/yaml"
 )
 
 func (gui *Gui) getProjectPanel() *panels.SideListPanel[*commands.Project] {
@@ -144,7 +144,7 @@ func (gui *Gui) renderCredits(_project *commands.Project) tasks.TaskFunc {
 
 func (gui *Gui) creditsStr() string {
 	var configBuf bytes.Buffer
-	_ = yaml.NewEncoder(&configBuf, yaml.IncludeOmitted).Encode(gui.Config.UserConfig)
+	_ = config.EncodeAllFields(&configBuf, gui.Config.UserConfig)
 
 	return strings.Join(
 		[]string{

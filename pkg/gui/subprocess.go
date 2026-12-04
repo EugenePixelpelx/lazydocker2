@@ -37,6 +37,11 @@ func (gui *Gui) runSubprocessOutput(cmd *exec.Cmd, msg string, safeLogs bool) er
 
 	gui.runCommand(cmd, msg, safeLogs)
 
+	// Input that is still queued was not typed at the interface. A container
+	// can make the terminal send some by printing a query during an attached
+	// session, and it would be handled as key presses here.
+	terminal.DiscardInput(os.Stdin)
+
 	if err := gui.g.Resume(); err != nil {
 		return gui.createErrorPanel(err.Error())
 	}

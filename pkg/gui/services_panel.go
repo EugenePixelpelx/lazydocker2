@@ -124,7 +124,7 @@ func (gui *Gui) renderServiceTop(service *commands.Service) tasks.TaskFunc {
 		Func: func(ctx context.Context, notifyStopped chan struct{}) {
 			contents, err := service.RenderTop(ctx)
 			if err != nil {
-				gui.RenderStringMain(err.Error())
+				gui.RenderStringMain(utils.PrintableText(err.Error()))
 			}
 
 			gui.reRenderStringMain(contents)
@@ -172,15 +172,16 @@ func (gui *Gui) handleServiceRemoveMenu(g *gocui.Gui, v *gocui.View) error {
 	}
 
 	composeCommand := gui.DockerCommand.NewCommandObject(commands.CommandObject{Service: service}).DockerCompose
+	serviceName := utils.QuoteCommandArgument(service.Name)
 
 	options := []*commandOption{
 		{
 			description: gui.Tr.Remove,
-			command:     fmt.Sprintf("%s rm --stop --force %s", composeCommand, service.Name),
+			command:     fmt.Sprintf("%s rm --stop --force %s", composeCommand, serviceName),
 		},
 		{
 			description: gui.Tr.RemoveWithVolumes,
-			command:     fmt.Sprintf("%s rm --stop --force -v %s", composeCommand, service.Name),
+			command:     fmt.Sprintf("%s rm --stop --force -v %s", composeCommand, serviceName),
 		},
 	}
 

@@ -15,9 +15,9 @@ import (
 	"github.com/jesseduffield/lazydocker/pkg/config"
 	"github.com/jesseduffield/lazydocker/pkg/terminal"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
-	"github.com/jesseduffield/yaml"
 	"github.com/moby/moby/client"
 	"github.com/samber/lo"
+	"gopkg.in/yaml.v2"
 )
 
 const DEFAULT_VERSION = "unversioned"
