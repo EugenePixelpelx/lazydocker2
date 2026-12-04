@@ -69,6 +69,11 @@ func plotGraph(container *commands.Container, spec config.GraphConfig, width int
 		if err != nil {
 			return "", err
 		}
+		// asciigraph turns values into slice indexes, and a NaN or an
+		// infinity becomes an out-of-range index on amd64.
+		if math.IsNaN(floatValue) || math.IsInf(floatValue, 0) {
+			floatValue = 0
+		}
 
 		data[i] = floatValue
 	}

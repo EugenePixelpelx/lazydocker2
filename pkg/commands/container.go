@@ -108,7 +108,7 @@ func (c *Container) Attach() (*exec.Cmd, error) {
 
 	c.Log.Warn(fmt.Sprintf("attaching to container %s", c.Name))
 	// TODO: use SDK
-	cmd := c.OSCommand.NewCmd("docker", "attach", "--sig-proxy=false", c.ID)
+	cmd := c.OSCommand.NewCmd("docker", "attach", "--sig-proxy=false", "--", c.ID)
 	return cmd, nil
 }
 
@@ -146,7 +146,14 @@ func (c *Container) RenderTop(ctx context.Context) (string, error) {
 		return "", err
 	}
 
-	return utils.RenderTable(append([][]string{result.Titles}, result.Processes...))
+	rows := append([][]string{result.Titles}, result.Processes...)
+	for _, row := range rows {
+		for i, cell := range row {
+			row[i] = utils.PrintableLine(cell)
+		}
+	}
+
+	return utils.RenderTable(rows)
 }
 
 // DetailsLoaded tells us whether we have yet loaded the details for a container.

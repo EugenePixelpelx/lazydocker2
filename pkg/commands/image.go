@@ -37,10 +37,10 @@ func (i *Image) Remove(options client.ImageRemoveOptions) error {
 func getHistoryResponseItemDisplayStrings(layer image.HistoryResponseItem) []string {
 	tag := ""
 	if len(layer.Tags) > 0 {
-		tag = layer.Tags[0]
+		tag = utils.PrintableLine(layer.Tags[0])
 	}
 
-	id := strings.TrimPrefix(layer.ID, "sha256:")
+	id := utils.PrintableLine(strings.TrimPrefix(layer.ID, "sha256:"))
 	if len(id) > 10 {
 		id = id[0:10]
 	}
@@ -50,14 +50,12 @@ func getHistoryResponseItemDisplayStrings(layer image.HistoryResponseItem) []str
 	}
 
 	dockerFileCommandPrefix := "/bin/sh -c #(nop) "
-	createdBy := layer.CreatedBy
-	if strings.Contains(layer.CreatedBy, dockerFileCommandPrefix) {
-		createdBy = strings.Trim(strings.TrimPrefix(layer.CreatedBy, dockerFileCommandPrefix), " ")
+	createdBy := utils.PrintableLine(strings.Replace(layer.CreatedBy, "\t", " ", -1))
+	if strings.Contains(createdBy, dockerFileCommandPrefix) {
+		createdBy = strings.Trim(strings.TrimPrefix(createdBy, dockerFileCommandPrefix), " ")
 		split := strings.Split(createdBy, " ")
 		createdBy = utils.ColoredString(split[0], color.FgYellow) + " " + strings.Join(split[1:], " ")
 	}
-
-	createdBy = strings.Replace(createdBy, "\t", " ", -1)
 
 	size := utils.FormatBinaryBytes(int(layer.Size))
 	sizeColor := color.FgWhite
@@ -97,9 +95,14 @@ func (c *DockerCommand) RefreshImages() ([]*Image, error) {
 		return nil, err
 	}
 
-	ownImages := make([]*Image, len(result.Items))
+	ownImages := make([]*Image, 0, len(result.Items))
 
-	for i, img := range result.Items {
+	for _, img := range result.Items {
+		if !imageID.MatchString(img.ID) {
+			c.Log.Warnf("ignoring image with malformed ID %q", img.ID)
+			continue
+		}
+
 		firstTag := ""
 		tags := img.RepoTags
 		if len(tags) > 0 {
@@ -121,7 +124,7 @@ func (c *DockerCommand) RefreshImages() ([]*Image, error) {
 			}
 		}
 
-		ownImages[i] = &Image{
+		ownImages = append(ownImages, &Image{
 			ID:            img.ID,
 			Name:          name,
 			Tag:           tag,
@@ -130,7 +133,7 @@ func (c *DockerCommand) RefreshImages() ([]*Image, error) {
 			OSCommand:     c.OSCommand,
 			Log:           c.Log,
 			DockerCommand: c,
-		}
+		})
 	}
 
 	return ownImages, nil

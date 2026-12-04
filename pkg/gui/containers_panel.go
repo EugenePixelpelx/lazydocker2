@@ -23,18 +23,20 @@ import (
 	"github.com/samber/lo"
 )
 
-func (gui *Gui) getContainersPanel() *panels.SideListPanel[*commands.Container] {
-	// Standalone containers are containers which are either one-off containers, or whose service is not part of this docker-compose context.
-	isStandaloneContainer := func(container *commands.Container) bool {
-		if container.OneOff || container.ServiceName == "" {
-			return true
-		}
-
-		return !lo.SomeBy(gui.Panels.Services.List.GetAllItems(), func(service *commands.Service) bool {
-			return service.Name == container.ServiceName && service.ProjectName == container.ProjectName
-		})
+// Standalone containers are containers which are either one-off containers, or which no service row stands for.
+// Compose labels can be set by anyone who builds an image, so a container that merely claims
+// the labels of a service which already has a container is standalone too and stays visible.
+func isStandaloneContainer(container *commands.Container, services []*commands.Service) bool {
+	if container.OneOff || container.ServiceName == "" {
+		return true
 	}
 
+	return !lo.SomeBy(services, func(service *commands.Service) bool {
+		return service.Container == container
+	})
+}
+
+func (gui *Gui) getContainersPanel() *panels.SideListPanel[*commands.Container] {
 	return &panels.SideListPanel[*commands.Container]{
 		ContextState: &panels.ContextState[*commands.Container]{
 			GetMainTabs: func() []panels.MainTab[*commands.Container] {
@@ -103,7 +105,7 @@ func (gui *Gui) getContainersPanel() *panels.SideListPanel[*commands.Container] 
 				// Note that this is O(N*M) time complexity where N is the number of services
 				// and M is the number of containers. We expect N to be small but M may be large,
 				// so we will need to keep an eye on this.
-				if !gui.Config.UserConfig.Gui.ShowAllContainers && !isStandaloneContainer(container) {
+				if !gui.Config.UserConfig.Gui.ShowAllContainers && !isStandaloneContainer(container, gui.Panels.Services.List.GetAllItems()) {
 					return false
 				}
 
@@ -167,8 +169,8 @@ func (gui *Gui) containerEnv(container *commands.Container) string {
 			value = splitEnv[1]
 		}
 		return []string{
-			utils.ColoredString(key+":", color.FgGreen),
-			utils.ColoredString(value, color.FgYellow),
+			utils.ColoredString(utils.PrintableLine(key)+":", color.FgGreen),
+			utils.ColoredString(utils.PrintableLine(value), color.FgYellow),
 		}
 	})
 
@@ -193,9 +195,9 @@ func (gui *Gui) containerConfigStr(container *commands.Container) string {
 	padding := 10
 	output := ""
 	output += utils.WithPadding("ID: ", padding) + container.ID + "\n"
-	output += utils.WithPadding("Name: ", padding) + container.Name + "\n"
-	output += utils.WithPadding("Image: ", padding) + container.Details.Config.Image + "\n"
-	output += utils.WithPadding("Command: ", padding) + strings.Join(append([]string{container.Details.Path}, container.Details.Args...), " ") + "\n"
+	output += utils.WithPadding("Name: ", padding) + utils.PrintableLine(container.Name) + "\n"
+	output += utils.WithPadding("Image: ", padding) + utils.PrintableLine(container.Details.Config.Image) + "\n"
+	output += utils.WithPadding("Command: ", padding) + utils.PrintableLine(strings.Join(append([]string{container.Details.Path}, container.Details.Args...), " ")) + "\n"
 	output += utils.WithPadding("Labels: ", padding) + utils.FormatMap(padding, container.Details.Config.Labels)
 	output += "\n"
 
@@ -203,10 +205,11 @@ func (gui *Gui) containerConfigStr(container *commands.Container) string {
 	if len(container.Details.Mounts) > 0 {
 		output += "\n"
 		for _, mount := range container.Details.Mounts {
+			mountType := utils.ColoredString(utils.PrintableLine(string(mount.Type))+":", color.FgYellow)
 			if mount.Type == "volume" {
-				output += fmt.Sprintf("%s%s %s\n", strings.Repeat(" ", padding), utils.ColoredString(string(mount.Type)+":", color.FgYellow), mount.Name)
+				output += fmt.Sprintf("%s%s %s\n", strings.Repeat(" ", padding), mountType, utils.PrintableLine(mount.Name))
 			} else {
-				output += fmt.Sprintf("%s%s %s:%s\n", strings.Repeat(" ", padding), utils.ColoredString(string(mount.Type)+":", color.FgYellow), mount.Source, mount.Destination)
+				output += fmt.Sprintf("%s%s %s:%s\n", strings.Repeat(" ", padding), mountType, utils.PrintableLine(mount.Source), utils.PrintableLine(mount.Destination))
 			}
 		}
 	} else {
@@ -218,7 +221,7 @@ func (gui *Gui) containerConfigStr(container *commands.Container) string {
 		output += "\n"
 		for k, v := range container.Details.NetworkSettings.Ports {
 			for _, host := range v {
-				output += fmt.Sprintf("%s%s %s\n", strings.Repeat(" ", padding), utils.ColoredString(host.HostPort+":", color.FgYellow), k)
+				output += fmt.Sprintf("%s%s %s\n", strings.Repeat(" ", padding), utils.ColoredString(utils.PrintableLine(host.HostPort)+":", color.FgYellow), utils.PrintableLine(k.String()))
 			}
 		}
 	} else {
@@ -257,7 +260,7 @@ func (gui *Gui) renderContainerTop(container *commands.Container) tasks.TaskFunc
 		Func: func(ctx context.Context, notifyStopped chan struct{}) {
 			contents, err := container.RenderTop(ctx)
 			if err != nil {
-				gui.RenderStringMain(err.Error())
+				gui.RenderStringMain(utils.PrintableText(err.Error()))
 			}
 
 			gui.reRenderStringMain(contents)
@@ -364,6 +367,10 @@ func (gui *Gui) handleContainersRemoveMenu(g *gocui.Gui, v *gocui.View) error {
 }
 
 func (gui *Gui) PauseContainer(container *commands.Container) error {
+	if !container.DetailsLoaded() {
+		return gui.createErrorPanel(gui.Tr.WaitingForContainerInfo)
+	}
+
 	return gui.WithWaitingStatus(gui.Tr.PausingStatus, func() (err error) {
 		if container.Details.State.Paused {
 			err = container.Unpause()
@@ -470,7 +477,7 @@ func (gui *Gui) containerExecShell(container *commands.Container) error {
 	// The script runs inside the container and starts the login shell from the
 	// container's own /etc/passwd, falling back to sh when there is no entry.
 	script := `shell=$(grep "^$(id -un 2>/dev/null):" /etc/passwd | cut -d : -f 7-); exec "${shell:-/bin/sh}"`
-	cmd := gui.OSCommand.NewCmd("docker", "exec", "-it", container.ID, "/bin/sh", "-c", script)
+	cmd := gui.OSCommand.NewCmd("docker", "exec", "-it", "--", container.ID, "/bin/sh", "-c", script)
 	return gui.runSubprocess(cmd)
 }
 

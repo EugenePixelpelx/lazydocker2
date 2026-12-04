@@ -65,10 +65,10 @@ func (gui *Gui) renderNetworkConfig(network *commands.Network) tasks.TaskFunc {
 func (gui *Gui) networkConfigStr(ctx context.Context, network *commands.Network) string {
 	padding := 15
 	output := ""
-	output += utils.WithPadding("ID: ", padding) + network.Network.ID + "\n"
-	output += utils.WithPadding("Name: ", padding) + network.Name + "\n"
-	output += utils.WithPadding("Driver: ", padding) + network.Network.Driver + "\n"
-	output += utils.WithPadding("Scope: ", padding) + network.Network.Scope + "\n"
+	output += utils.WithPadding("ID: ", padding) + utils.PrintableLine(network.Network.ID) + "\n"
+	output += utils.WithPadding("Name: ", padding) + utils.PrintableLine(network.Name) + "\n"
+	output += utils.WithPadding("Driver: ", padding) + utils.PrintableLine(network.Network.Driver) + "\n"
+	output += utils.WithPadding("Scope: ", padding) + utils.PrintableLine(network.Network.Scope) + "\n"
 	output += utils.WithPadding("EnabledIPV6: ", padding) + strconv.FormatBool(network.Network.EnableIPv6) + "\n"
 	output += utils.WithPadding("Internal: ", padding) + strconv.FormatBool(network.Network.Internal) + "\n"
 	output += utils.WithPadding("Attachable: ", padding) + strconv.FormatBool(network.Network.Attachable) + "\n"
@@ -77,7 +77,7 @@ func (gui *Gui) networkConfigStr(ctx context.Context, network *commands.Network)
 	output += utils.WithPadding("Containers: ", padding)
 	details, err := network.Client.NetworkInspect(ctx, network.Network.ID, client.NetworkInspectOptions{})
 	if err != nil {
-		output += err.Error() + "\n"
+		output += utils.PrintableText(err.Error()) + "\n"
 	} else if len(details.Network.Containers) > 0 {
 		output += "\n"
 		for _, v := range details.Network.Containers {
@@ -127,7 +127,7 @@ func (gui *Gui) handleNetworksRemoveMenu(g *gocui.Gui, v *gocui.View) error {
 	options := []*removeNetworkOption{
 		{
 			description: gui.Tr.Remove,
-			command:     utils.WithShortSha("docker network rm " + network.Name),
+			command:     utils.WithShortSha("docker network rm " + utils.PrintableLine(network.Name)),
 		},
 	}
 

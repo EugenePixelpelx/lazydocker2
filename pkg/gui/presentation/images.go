@@ -7,8 +7,8 @@ import (
 
 func GetImageDisplayStrings(image *commands.Image) []string {
 	return []string{
-		image.Name,
-		image.Tag,
+		utils.PrintableLine(image.Name),
+		utils.PrintableLine(image.Tag),
 		utils.FormatDecimalBytes(int(image.Image.Size)),
 	}
 }

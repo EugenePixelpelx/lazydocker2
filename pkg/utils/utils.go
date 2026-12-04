@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-errors/errors"
 	"github.com/jesseduffield/gocui"
@@ -68,7 +69,7 @@ func ColoredYamlString(str string) string {
 	format := func(attr color.Attribute) string {
 		return fmt.Sprintf("%s[%dm", "\x1b", attr)
 	}
-	tokens := lexer.Tokenize(str)
+	tokens := lexer.Tokenize(PrintableText(str))
 	var p printer.Printer
 	p.Bool = func() *printer.Property {
 		return &printer.Property{
@@ -108,6 +109,47 @@ func MultiColoredString(str string, colorAttribute ...color.Attribute) string {
 // just sending a single one
 func ColoredStringDirect(str string, colour *color.Color) string {
 	return colour.SprintFunc()(fmt.Sprint(str))
+}
+
+// PrintableLine shows control characters as escapes such as \n or \x1b.
+// Names, labels, environment values, commands and process arguments are
+// chosen by whoever built the image or runs inside the container: left as
+// they are, a newline would add a forged line or table row and an escape
+// sequence could recolor or blank the text after it.
+func PrintableLine(str string) string {
+	return escapeControlChars(str, false)
+}
+
+// PrintableText is PrintableLine for text that is already laid out in lines:
+// newlines and tabs are kept.
+func PrintableText(str string) string {
+	return escapeControlChars(str, true)
+}
+
+func escapeControlChars(str string, keepLayout bool) string {
+	isEscaped := func(r rune) bool {
+		return unicode.IsControl(r) && !(keepLayout && (r == '\n' || r == '\t'))
+	}
+	if strings.IndexFunc(str, isEscaped) < 0 {
+		return str
+	}
+
+	var output strings.Builder
+	for _, r := range str {
+		switch {
+		case !isEscaped(r):
+			output.WriteRune(r)
+		case r == '\n':
+			output.WriteString(`\n`)
+		case r == '\r':
+			output.WriteString(`\r`)
+		case r == '\t':
+			output.WriteString(`\t`)
+		default:
+			fmt.Fprintf(&output, `\x%02x`, r)
+		}
+	}
+	return output.String()
 }
 
 // NormalizeLinefeeds - Removes all Windows and Mac style line feeds
@@ -150,6 +192,20 @@ func RenderTable(rows [][]string) (string, error) {
 	if !displayArraysAligned(rows) {
 		return "", errors.New("Each item must return the same number of strings to display")
 	}
+
+	// The row number is how a list maps the cursor to an item, so a line
+	// break inside a cell would make every row below it stand for another
+	// item. Cells carry color sequences, which is why only line breaks are
+	// escaped here.
+	lineBreaks := strings.NewReplacer("\n", `\n`, "\r", `\r`)
+	singleLineRows := make([][]string, len(rows))
+	for i, cells := range rows {
+		singleLineRows[i] = make([]string, len(cells))
+		for j, cell := range cells {
+			singleLineRows[i][j] = lineBreaks.Replace(cell)
+		}
+	}
+	rows = singleLineRows
 
 	columnPadWidths := getPadWidths(rows)
 	paddedDisplayRows := getPaddedDisplayStrings(rows, columnPadWidths)
@@ -295,7 +351,7 @@ func WithShortSha(str string) string {
 
 // FormatMapItem is for displaying items in a map
 func FormatMapItem(padding int, k string, v interface{}) string {
-	return fmt.Sprintf("%s%s %v\n", strings.Repeat(" ", padding), ColoredString(k+":", color.FgYellow), fmt.Sprintf("%v", v))
+	return fmt.Sprintf("%s%s %v\n", strings.Repeat(" ", padding), ColoredString(PrintableLine(k)+":", color.FgYellow), PrintableLine(fmt.Sprintf("%v", v)))
 }
 
 // FormatMap is for displaying a map

@@ -1,8 +1,10 @@
 package utils
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/fatih/color"
 	"github.com/go-errors/errors"
 	"github.com/stretchr/testify/assert"
 )
@@ -318,4 +320,37 @@ quux:
 			assert.NoError(t, err)
 		}
 	}
+}
+
+func TestPrintableLineAndText(t *testing.T) {
+	process := "sleep 1\nroot 1 nginx\x1b[30;40m\r\t\x00\u009b2Jend"
+	assert.Equal(t, `sleep 1\nroot 1 nginx\x1b[30;40m\r\t\x00\x9b2Jend`, PrintableLine(process))
+	assert.Equal(t, "sleep 1\nroot 1 nginx\\x1b[30;40m\\r\t\\x00\\x9b2Jend", PrintableText(process))
+	assert.Equal(t, "процесс 🙂", PrintableLine("процесс 🙂"))
+}
+
+func TestTableRowsAndMapItemsStayOnOneLine(t *testing.T) {
+	table, err := RenderTable([][]string{
+		{"bridge", "first"},
+		{"bridge", "second\nbridge forged-row\rbridge overwrite"},
+		{"bridge", ColoredString("third", color.FgRed)},
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, []string{
+		"bridge first",
+		`bridge second\nbridge forged-row\rbridge overwrite`,
+		"bridge " + ColoredString("third", color.FgRed),
+	}, strings.Split(table, "\n"))
+
+	labels := FormatMap(2, map[string]string{"maintainer": "x\nMounts: none\x1b]hidden"})
+	assert.Equal(t, 2, strings.Count(labels, "\n"))
+	assert.NotContains(t, labels, "\x1b]")
+	assert.Contains(t, labels, `x\nMounts: none\x1b]hidden`)
+}
+
+func TestColoredYamlStringEscapesControlCharacters(t *testing.T) {
+	rendered := ColoredYamlString("Output: before\x1b]0;title\x07after\n")
+	assert.NotContains(t, rendered, "\x1b]")
+	assert.NotContains(t, rendered, "\x07")
+	assert.Contains(t, rendered, `before\x1b]0;title\x07after`)
 }

@@ -139,17 +139,18 @@ func (s *ContainerStats) CalculateContainerCPUPercentage() float64 {
 	cpuUsageDelta := s.CPUStats.CPUUsage.TotalUsage - s.PrecpuStats.CPUUsage.TotalUsage
 	cpuTotalUsageDelta := s.CPUStats.SystemCPUUsage - s.PrecpuStats.SystemCPUUsage
 
-	value := float64(cpuUsageDelta*100) / float64(cpuTotalUsageDelta)
-	if math.IsNaN(value) {
-		return 0
-	}
-	return value
+	return finiteOrZero(float64(cpuUsageDelta*100) / float64(cpuTotalUsageDelta))
 }
 
 // CalculateContainerMemoryUsage calculates the memory usage of the container as a percent of total available memory
 func (s *ContainerStats) CalculateContainerMemoryUsage() float64 {
-	value := float64(s.MemoryStats.Usage*100) / float64(s.MemoryStats.Limit)
-	if math.IsNaN(value) {
+	return finiteOrZero(float64(s.MemoryStats.Usage*100) / float64(s.MemoryStats.Limit))
+}
+
+// finiteOrZero covers engines that report a zero system CPU counter or memory
+// limit, where the division yields NaN or an infinity.
+func finiteOrZero(value float64) float64 {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return 0
 	}
 	return value

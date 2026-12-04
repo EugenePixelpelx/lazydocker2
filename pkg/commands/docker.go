@@ -346,9 +346,14 @@ func (c *DockerCommand) GetContainers(existingContainers []*Container) ([]*Conta
 		return nil, err
 	}
 
-	ownContainers := make([]*Container, len(result.Items))
+	ownContainers := make([]*Container, 0, len(result.Items))
 
-	for i, ctr := range result.Items {
+	for _, ctr := range result.Items {
+		if !containerID.MatchString(ctr.ID) {
+			c.Log.Warnf("ignoring container with malformed ID %q", ctr.ID)
+			continue
+		}
+
 		var newContainer *Container
 
 		// check if we already have data stored against the container
@@ -384,7 +389,7 @@ func (c *DockerCommand) GetContainers(existingContainers []*Container) ([]*Conta
 		newContainer.ContainerNumber = ctr.Labels["com.docker.compose.container"]
 		newContainer.OneOff = ctr.Labels["com.docker.compose.oneoff"] == "True"
 
-		ownContainers[i] = newContainer
+		ownContainers = append(ownContainers, newContainer)
 	}
 
 	c.SetContainerDetails(ownContainers)

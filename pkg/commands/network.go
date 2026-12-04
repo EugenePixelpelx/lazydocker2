@@ -47,8 +47,10 @@ func (c *DockerCommand) PruneNetworks() error {
 	return err
 }
 
-// Remove removes the network
+// Remove removes the network. The daemon resolves an argument as an ID before
+// it tries names, so a network named after another network's ID would
+// otherwise get that one removed.
 func (v *Network) Remove() error {
-	_, err := v.Client.NetworkRemove(context.Background(), v.Name, client.NetworkRemoveOptions{})
+	_, err := v.Client.NetworkRemove(context.Background(), v.Network.ID, client.NetworkRemoveOptions{})
 	return err
 }

@@ -46,7 +46,9 @@ sh scripts/install.sh vX.Y.Z
 
 The installer checks the archive against the release's SHA-256 manifest before
 extracting it. It installs without administrator privileges. Set `DIR` to
-choose another writable installation directory.
+choose another installation directory; one that other users can write to is
+refused. The last line of output says whether the archive was also compared
+with a digest you supplied (see [Security and server deployment](#security-and-server-deployment)).
 
 ### Other platforms
 
@@ -73,9 +75,12 @@ Run `go test -mod=readonly github.com/jesseduffield/gocui` to test those changes
 
 CI runs `govulncheck` on pull requests, before releases, and daily. It also
 queries OSV for every module selected by `go list -m all`, including transitive
-test/tool dependencies and upstream versions of locally patched modules.
+test/tool dependencies and the upstream version of the locally patched `gocui`.
 Run `python3 scripts/audit-modules.py` locally with network access; only
 module names and versions are sent to OSV. An audit error fails the check.
+Vulnerability databases index modules by path, so they have no records for the
+forks published under `github.com/jesseduffield/` (`gocui`, `asciigraph`,
+`kill`, `lazycore`); a clean audit says nothing about those.
 Update the Go version in `go.mod` and the Go image digests in the Dockerfiles
 when adopting Go security patches.
 
@@ -86,19 +91,30 @@ gives that container control over the daemon.
 ## Security and server deployment
 
 Use a specific reviewed release or an internally approved build. Releases older
-than v1.0.1 predate these security fixes and are refused by the installer. A clean audit
+than v1.0.2 predate these security fixes and are refused by the installer. A clean audit
 means no known findings in the database at that time; it is not a guarantee
 against unknown defects. Keep the server's Docker Engine, containerd/runc,
 Docker CLI/Compose, SSH, OS and terminal emulator patched separately.
 
 For deployment, obtain the archive hash through your approved channel and set
-`LAZYDOCKER_SHA256` when running the installer. A mismatch with either the
-manifest or archive fails installation. GitHub release jobs produce a **draft**,
-scan every executable, and attest the archives and manifest. Publish the draft
-only after the job succeeds. A downloaded archive can be verified with:
+`LAZYDOCKER_SHA256` when running the installer:
 
 ```sh
-gh attestation verify lazydocker2_Linux_x86_64.tar.gz --repo EugenePixelpelx/lazydocker2
+LAZYDOCKER_SHA256=<64 hex digits> sh scripts/install.sh vX.Y.Z
+```
+
+A mismatch with either the manifest or archive fails installation, and so does
+a variable that is set but empty. Without it the archive is only compared with
+the manifest published next to it, which does not help if both were replaced.
+GitHub release jobs produce a **draft**, scan every executable, and attest the
+archives and manifest. Publish the draft only after the job succeeds. A
+downloaded archive can be tied to this repository's release workflow and to
+its tag with:
+
+```sh
+gh attestation verify lazydocker2_Linux_x86_64.tar.gz --repo EugenePixelpelx/lazydocker2 \
+  --signer-workflow EugenePixelpelx/lazydocker2/.github/workflows/cd.yml \
+  --source-ref refs/tags/vX.Y.Z
 ```
 
 For the intended server workflow, log in over SSH and use the server's local
@@ -116,21 +132,38 @@ negotiate a supported version.
 The main panel retains at most 10,000 logical lines and 524,288 cells; individual
 lines are truncated after 4,096 cells. Search operates on retained history.
 Text log views remove terminal control sequences except bounded SGR colors,
-tabs and newlines. Everything else shown in the interface (names, labels,
-environment, commands, image history) has control characters and bidirectional
-overrides removed, and an unterminated escape sequence cannot hide the lines
-after it. Containers are always listed under the name Docker assigned to them;
-an image's `name` label cannot make a container pose as another one. Interactive attach/exec is a full terminal session and should
-only be used with trusted containers. Custom commands and configuration are
-executable administrative code and must come from a trusted source.
+tabs and newlines. A sequence that is never finished is shown as plain text,
+and colors end with the line that set them, so one line of a container's
+output cannot hide or recolor the lines after it. Everything else shown in the
+interface (names, labels, environment, commands, process lists, image history)
+shows control characters as escapes such as `\n` or `\x1b`, so a value cannot
+add a forged line or list row, and bidirectional overrides are removed.
+Containers are always listed under the name Docker assigned to them; an
+image's `name` label cannot make a container pose as another one. Compose
+labels can also be set by whoever builds an image: when several containers
+claim the same service, one is shown under the service and the others stay
+visible in the containers panel. Containers and images whose ID is not a hex
+digest are ignored.
+
+Interactive attach/exec is a full terminal session and should only be used
+with trusted containers. Terminal input that is still queued when such a
+session ends is discarded before the interface resumes; with
+`returnImmediately: true` a late answer from the terminal can still arrive
+afterwards. Custom commands and configuration are executable administrative
+code and must come from a trusted source.
 
 Configuration and debug logs are created with mode 0600 (POSIX); existing
 regular files are tightened too. Writable-by-others configuration directories,
 file symlinks, and configuration owned by another user (other than root, or the
-invoking user under `sudo -E`) are rejected. Config writes replace the whole
-file atomically.
+invoking user under `sudo`) are rejected. Config writes replace the whole
+file atomically. The configuration directory is `CONFIG_DIR` if that variable
+is set, otherwise the platform default under `HOME`; when neither gives an
+absolute path the program exits instead of reading configuration from the
+current directory.
 Avoid enabling debug logging on production systems unless needed, because
-commands and command output can contain sensitive data.
+commands and command output can contain sensitive data. Debug logging is also
+switched on by the environment variable `DEBUG=TRUE`, so check what the
+session inherits.
 
 ## Documentation
 

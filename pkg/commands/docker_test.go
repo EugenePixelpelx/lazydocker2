@@ -48,10 +48,10 @@ func TestContainerNameIgnoresImageNameLabel(t *testing.T) {
 			w.Header().Set("API-Version", "1.40")
 		case "/v1.40/containers/json":
 			_, _ = w.Write([]byte(`[
-				{"Id": "aaa111", "Names": ["/real-backup-job"], "Labels": {"name": "postgres-prod"}, "State": "running"},
-				{"Id": "bbb222", "Names": [], "Labels": {"name": "spoofed"}, "State": "exited"}
+				{"Id": "aaa111aaa111", "Names": ["/real-backup-job"], "Labels": {"name": "postgres-prod"}, "State": "running"},
+				{"Id": "bbb222bbb222", "Names": [], "Labels": {"name": "spoofed"}, "State": "exited"}
 			]`))
-		case "/v1.40/containers/aaa111/json", "/v1.40/containers/bbb222/json":
+		case "/v1.40/containers/aaa111aaa111/json", "/v1.40/containers/bbb222bbb222/json":
 			_, _ = w.Write([]byte(`{"Config": {"Labels": {"name": "spoofed"}}, "State": {}}`))
 		default:
 			t.Errorf("unexpected Docker API path: %s", r.URL.Path)
@@ -75,7 +75,60 @@ func TestContainerNameIgnoresImageNameLabel(t *testing.T) {
 	for _, ctr := range containers {
 		names = append(names, ctr.Name)
 	}
-	assert.ElementsMatch(t, []string{"real-backup-job", "bbb222"}, names)
+	assert.ElementsMatch(t, []string{"real-backup-job", "bbb222bbb222"}, names)
+}
+
+func TestMalformedIDsFromTheDaemonAreIgnored(t *testing.T) {
+	t.Setenv("DOCKER_CERT_PATH", "")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			w.Header().Set("API-Version", "1.40")
+		case "/v1.40/containers/json":
+			_, _ = w.Write([]byte(`[
+				{"Id": "--env-file=/root/.env", "Names": ["/looks-normal"], "State": "running"},
+				{"Id": "-eAWS_SECRET_ACCESS_KEY", "Names": ["/also-normal"], "State": "running"},
+				{"Id": "abc", "Names": ["/too-short"], "State": "running"},
+				{"Id": "", "Names": ["/empty"], "State": "running"},
+				{"Id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "Names": ["/genuine"], "State": "running"}
+			]`))
+		case "/v1.40/containers/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/json":
+			_, _ = w.Write([]byte(`{"Config": {}, "State": {}}`))
+		case "/v1.40/images/json":
+			_, _ = w.Write([]byte(`[
+				{"Id": "--force", "RepoTags": ["a:1"]},
+				{"Id": "sha256:xyz", "RepoTags": ["b:1"]},
+				{"Id": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "RepoTags": ["genuine:1"]}
+			]`))
+		default:
+			t.Errorf("unexpected Docker API path: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	cli, err := newDockerClient("tcp://" + strings.TrimPrefix(server.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cli.Close() })
+	dockerCommand := &DockerCommand{Client: cli, Log: NewDummyLog(), OSCommand: NewDummyOSCommand(), Config: &config.AppConfig{UserConfig: &config.UserConfig{}}}
+
+	containers, err := dockerCommand.GetContainers(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if assert.Len(t, containers, 1) {
+		assert.Equal(t, "genuine", containers[0].Name)
+	}
+
+	images, err := dockerCommand.RefreshImages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if assert.Len(t, images, 1) {
+		assert.Equal(t, "genuine", images[0].Name)
+	}
 }
 
 // TestIsProjectScoped covers the predicate that drives whether the
