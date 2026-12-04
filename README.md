@@ -28,7 +28,8 @@ restore the previous layout.
 
 ## Requirements
 
-- Docker >= 29.0.0 (the SDK requires API 1.40 or newer)
+- Docker Engine with API 1.40 or newer (Docker 19.03+); on servers use a
+  currently supported, patched Docker release
 - Docker Compose >= 1.23.2 (optional)
 
 ## Installation
@@ -106,20 +107,28 @@ is privileged; the `-p` project filter is not an authorization boundary.
 
 Remote connections require SSH or verified TLS. Plain TCP, skipped certificate
 verification, malformed contexts and missing endpoints fail instead of falling
-back to another daemon. The SDK and Docker subprocesses use the same selected
-context. Legacy `DOCKER_API_VERSION` overrides are ignored by both so they can
+back to another daemon. The endpoint is chosen exactly like the `docker` CLI
+chooses it: `DOCKER_HOST`, then `DOCKER_CONTEXT`, then the current context, then
+the default socket. The SDK and Docker subprocesses use the same selected
+endpoint. Legacy `DOCKER_API_VERSION` overrides are ignored by both so they can
 negotiate a supported version.
 
 The main panel retains at most 10,000 logical lines and 524,288 cells; individual
 lines are truncated after 4,096 cells. Search operates on retained history.
 Text log views remove terminal control sequences except bounded SGR colors,
-tabs and newlines. Interactive attach/exec is a full terminal session and should
+tabs and newlines. Everything else shown in the interface (names, labels,
+environment, commands, image history) has control characters and bidirectional
+overrides removed, and an unterminated escape sequence cannot hide the lines
+after it. Containers are always listed under the name Docker assigned to them;
+an image's `name` label cannot make a container pose as another one. Interactive attach/exec is a full terminal session and should
 only be used with trusted containers. Custom commands and configuration are
 executable administrative code and must come from a trusted source.
 
 Configuration and debug logs are created with mode 0600 (POSIX); existing
-regular files are tightened too. Writable-by-others configuration directories
-and file symlinks are rejected. Config writes replace the whole file atomically.
+regular files are tightened too. Writable-by-others configuration directories,
+file symlinks, and configuration owned by another user (other than root, or the
+invoking user under `sudo -E`) are rejected. Config writes replace the whole
+file atomically.
 Avoid enabling debug logging on production systems unless needed, because
 commands and command output can contain sensitive data.
 

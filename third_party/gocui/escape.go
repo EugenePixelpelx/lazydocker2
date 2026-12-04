@@ -107,6 +107,30 @@ func (ei *escapeInterpreter) instructionRead() {
 	ei.instruction = noInstruction{}
 }
 
+// interruptSequence abandons an unfinished escape sequence but keeps the
+// current colors. Without it, an unterminated OSC string would swallow every
+// following line of the view.
+func (ei *escapeInterpreter) interruptSequence() {
+	ei.state = stateNone
+	ei.csiParam = nil
+}
+
+// isUnsafeRune reports control and bidirectional-formatting runes. tcell
+// blanks most of them when drawing, but they have zero width here, so keeping
+// them out of the buffer keeps wrapping and search aligned with the screen and
+// does not rely on the renderer for text that comes from containers and images.
+func isUnsafeRune(r rune) bool {
+	switch {
+	case r < 0x20, r >= 0x7f && r <= 0x9f:
+		return true
+	case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+		return true
+	case r == 0x200e, r == 0x200f, r == 0x061c:
+		return true
+	}
+	return false
+}
+
 // parseOne parses a rune. If isEscape is true, it means that the rune is part
 // of an escape sequence, and as such should not be printed verbatim. Otherwise,
 // it's not an escape sequence.
@@ -194,7 +218,8 @@ func (ei *escapeInterpreter) parseOne(ch rune) (isEscape bool, err error) {
 		switch ch {
 		case 0x1b:
 			ei.state = stateOSCEscape
-			return true, nil
+		case '\a', 0x9c:
+			ei.state = stateNone
 		}
 		return true, nil
 	case stateOSCEscape:

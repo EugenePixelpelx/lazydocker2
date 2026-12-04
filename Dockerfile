@@ -9,7 +9,7 @@ COPY go.mod go.sum main.go ./
 COPY pkg ./pkg
 COPY vendor ./vendor
 RUN GOTOOLCHAIN=local CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" \
-    go build -mod=vendor -o /bin/lazydocker \
+    go build -mod=vendor -trimpath -o /bin/lazydocker \
     -ldflags="-s -w -X main.commit=${VCS_REF} -X main.version=${VERSION} -X main.buildSource=Docker" .
 
 FROM docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS docker-cli

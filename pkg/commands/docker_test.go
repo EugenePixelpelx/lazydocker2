@@ -40,6 +40,44 @@ func TestNewDockerClientVersionNegotiation(t *testing.T) {
 	assert.Equal(t, "1.40", cli.ClientVersion())
 }
 
+func TestContainerNameIgnoresImageNameLabel(t *testing.T) {
+	t.Setenv("DOCKER_CERT_PATH", "")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			w.Header().Set("API-Version", "1.40")
+		case "/v1.40/containers/json":
+			_, _ = w.Write([]byte(`[
+				{"Id": "aaa111", "Names": ["/real-backup-job"], "Labels": {"name": "postgres-prod"}, "State": "running"},
+				{"Id": "bbb222", "Names": [], "Labels": {"name": "spoofed"}, "State": "exited"}
+			]`))
+		case "/v1.40/containers/aaa111/json", "/v1.40/containers/bbb222/json":
+			_, _ = w.Write([]byte(`{"Config": {"Labels": {"name": "spoofed"}}, "State": {}}`))
+		default:
+			t.Errorf("unexpected Docker API path: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	cli, err := newDockerClient("tcp://" + strings.TrimPrefix(server.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cli.Close() })
+	dockerCommand := &DockerCommand{Client: cli, Log: NewDummyLog(), OSCommand: NewDummyOSCommand()}
+
+	containers, err := dockerCommand.GetContainers(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(containers))
+	for _, ctr := range containers {
+		names = append(names, ctr.Name)
+	}
+	assert.ElementsMatch(t, []string{"real-backup-job", "bbb222"}, names)
+}
+
 // TestIsProjectScoped covers the predicate that drives whether the
 // project/services panels appear and whether the containers panel filters by
 // project. The "outside compose dir + -p" case is the regression we fixed

@@ -372,15 +372,12 @@ func (c *DockerCommand) GetContainers(existingContainers []*Container) ([]*Conta
 		}
 
 		newContainer.Container = ctr
-		// if the container is made with a name label we will use that
-		if name, ok := ctr.Labels["name"]; ok {
-			newContainer.Name = name
+		// Labels such as "name" come from whoever built the image, so only the
+		// daemon-assigned name identifies the container.
+		if len(ctr.Names) > 0 {
+			newContainer.Name = strings.TrimLeft(ctr.Names[0], "/")
 		} else {
-			if len(ctr.Names) > 0 {
-				newContainer.Name = strings.TrimLeft(ctr.Names[0], "/")
-			} else {
-				newContainer.Name = ctr.ID
-			}
+			newContainer.Name = ctr.ID
 		}
 		newContainer.ServiceName = validComposeService(ctr.Labels["com.docker.compose.service"])
 		newContainer.ProjectName = validComposeProject(ctr.Labels["com.docker.compose.project"])

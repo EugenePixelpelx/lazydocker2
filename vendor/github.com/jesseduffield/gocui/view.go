@@ -745,6 +745,7 @@ func (v *View) writeRunes(p []rune) {
 		}
 		switch r {
 		case '\n':
+			v.ei.interruptSequence()
 			if c, ok := v.readCell(v.wx+1, v.wy); !ok || c.chr == 0 {
 				v.writeCells(v.wx, v.wy, []cell{{
 					chr:     0,
@@ -803,6 +804,9 @@ func (v *View) parseInput(ch rune, x int, _ int) (bool, []cell) {
 	isEscape, err := v.ei.parseOne(ch)
 	if err != nil {
 		for _, r := range v.ei.runes() {
+			if isUnsafeRune(r) {
+				continue
+			}
 			c := cell{
 				fgColor: v.FgColor,
 				bgColor: v.BgColor,
@@ -831,6 +835,8 @@ func (v *View) parseInput(ch rune, x int, _ int) (bool, []cell) {
 			const tabStop = 4
 			ch = ' '
 			repeatCount = tabStop - (x % tabStop)
+		} else if isUnsafeRune(ch) {
+			return moveCursor, nil
 		}
 		c := cell{
 			fgColor: v.ei.curFgColor,

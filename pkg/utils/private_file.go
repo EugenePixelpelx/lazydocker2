@@ -36,6 +36,10 @@ func OpenPrivateFile(name string, flags int) (*os.File, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("private file changed while opening: %s", name)
 	}
+	if err = checkPrivateOwner(name, actual); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
 	if err = f.Chmod(0o600); err != nil {
 		_ = f.Close()
 		return nil, err
@@ -53,6 +57,9 @@ func EnsurePrivateDirectory(path string) error {
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("configuration path is not a directory: %s", path)
+	}
+	if err := checkPrivateOwner(path, info); err != nil {
+		return err
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o022 != 0 {
 		return fmt.Errorf("configuration directory is writable by other users: %s", path)

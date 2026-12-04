@@ -11,7 +11,9 @@ import (
 	"github.com/go-errors/errors"
 	"github.com/integrii/flaggy"
 	"github.com/jesseduffield/lazydocker/pkg/app"
+	"github.com/jesseduffield/lazydocker/pkg/commands"
 	"github.com/jesseduffield/lazydocker/pkg/config"
+	"github.com/jesseduffield/lazydocker/pkg/terminal"
 	"github.com/jesseduffield/lazydocker/pkg/utils"
 	"github.com/jesseduffield/yaml"
 	"github.com/moby/moby/client"
@@ -33,6 +35,9 @@ var (
 )
 
 func main() {
+	// Fatal errors can quote daemon or Compose output after the TUI has
+	// released the terminal.
+	log.SetOutput(terminal.NewLogWriter(os.Stderr))
 	updateBuildInfo()
 
 	info := fmt.Sprintf(
@@ -85,6 +90,12 @@ func main() {
 	app.Close()
 
 	if err != nil {
+		var policyErr *commands.EndpointPolicyError
+		if errors.As(err, &policyErr) {
+			log.Println(policyErr.Error())
+			os.Exit(1)
+		}
+
 		if errMessage, known := app.KnownError(err); known {
 			log.Println(errMessage)
 			os.Exit(0)
