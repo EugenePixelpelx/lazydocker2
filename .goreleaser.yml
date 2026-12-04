@@ -25,6 +25,8 @@ builds:
       # not supported by recent Go versions
       - goos: windows
         goarch: arm
+    flags:
+      - -trimpath
     ldflags:
       - -s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X main.date={{.Date}} -X main.buildSource=binaryRelease
 

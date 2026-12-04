@@ -467,8 +467,10 @@ func (gui *Gui) handleContainersExecShell(g *gocui.Gui, v *gocui.View) error {
 }
 
 func (gui *Gui) containerExecShell(container *commands.Container) error {
-	// The shell runs inside the container. Keep its ID a distinct host argument.
-	cmd := gui.OSCommand.NewCmd("docker", "exec", "-it", container.ID, "/bin/sh", "-c", "exec /bin/sh")
+	// The script runs inside the container and starts the login shell from the
+	// container's own /etc/passwd, falling back to sh when there is no entry.
+	script := `shell=$(grep "^$(id -un 2>/dev/null):" /etc/passwd | cut -d : -f 7-); exec "${shell:-/bin/sh}"`
+	cmd := gui.OSCommand.NewCmd("docker", "exec", "-it", container.ID, "/bin/sh", "-c", script)
 	return gui.runSubprocess(cmd)
 }
 

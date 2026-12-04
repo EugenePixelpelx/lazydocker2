@@ -11,13 +11,17 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// selectedDockerClient follows Docker CLI precedence: DOCKER_CONTEXT,
-// DOCKER_HOST, saved context, default socket. Errors never fall back to a
-// different daemon. The chosen context is pinned for subprocesses as well.
+// selectedDockerClient follows Docker CLI precedence (resolveContextName in
+// docker/cli): DOCKER_HOST, DOCKER_CONTEXT, saved current context, default
+// socket. Errors never fall back to a different daemon. The chosen endpoint is
+// pinned for subprocesses as well, so `docker` and lazydocker agree on it.
 func selectedDockerClient() (*client.Client, error) {
-	contextName := os.Getenv("DOCKER_CONTEXT")
 	host := os.Getenv("DOCKER_HOST")
-	if contextName == "" && host == "" {
+	contextName := ""
+	if host == "" {
+		contextName = os.Getenv("DOCKER_CONTEXT")
+	}
+	if host == "" && contextName == "" {
 		cfg, err := cliconfig.Load(cliconfig.Dir())
 		if err != nil {
 			return nil, fmt.Errorf("load Docker configuration: %w", err)
@@ -53,6 +57,11 @@ func selectedDockerClient() (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	// `docker context create x --docker host=` stores an empty host, which the
+	// Docker CLI resolves to the platform default socket.
+	if meta.Host == "" {
+		meta.Host = defaultDockerHost
+	}
 	endpoint, err := ddocker.WithTLSData(store, contextName, meta)
 	if err != nil {
 		return nil, err
@@ -65,8 +74,8 @@ func selectedDockerClient() (*client.Client, error) {
 		_ = cli.Close()
 		return nil, err
 	}
-	// A context overrides DOCKER_HOST. Remove it so custom subprocesses cannot
-	// accidentally use the discarded endpoint.
+	// An empty DOCKER_HOST is treated as unset by the CLI; remove it so every
+	// subprocess resolves the context pinned above.
 	if err := os.Unsetenv("DOCKER_HOST"); err != nil {
 		_ = cli.Close()
 		return nil, err
@@ -85,30 +94,41 @@ func clientForEndpoint(endpoint ddocker.Endpoint) (*client.Client, error) {
 	return client.New(opts...)
 }
 
+// EndpointPolicyError reports a Docker endpoint that lazydocker refuses to use.
+type EndpointPolicyError struct {
+	Host   string
+	Reason string
+}
+
+func (e *EndpointPolicyError) Error() string {
+	return fmt.Sprintf("refusing Docker endpoint %q: %s", e.Host, e.Reason)
+}
+
 func validateDockerTransport(host string, hasTLS, insecure bool) error {
+	refuse := func(reason string) error { return &EndpointPolicyError{Host: host, Reason: reason} }
 	u, err := url.Parse(host)
 	if err != nil {
-		return fmt.Errorf("invalid Docker endpoint: %w", err)
+		return refuse("it is not a valid URL")
 	}
 	switch u.Scheme {
 	case "unix":
 		if u.Path == "" || u.Host != "" {
-			return fmt.Errorf("invalid Docker socket endpoint")
+			return refuse("invalid Docker socket endpoint")
 		}
 	case "npipe":
 		if u.Path == "" {
-			return fmt.Errorf("invalid Docker named pipe endpoint")
+			return refuse("invalid Docker named pipe endpoint")
 		}
 	case "ssh":
 		if u.Hostname() == "" {
-			return fmt.Errorf("missing Docker SSH host")
+			return refuse("missing Docker SSH host")
 		}
 	case "tcp", "https":
 		if u.Hostname() == "" || !hasTLS || insecure {
-			return fmt.Errorf("remote Docker requires TLS with certificate verification; use a verified TLS context or SSH")
+			return refuse("remote Docker requires TLS with certificate verification; use a verified TLS context or SSH")
 		}
 	default:
-		return fmt.Errorf("unsupported or insecure Docker endpoint scheme %q", u.Scheme)
+		return refuse(fmt.Sprintf("unsupported or insecure scheme %q", u.Scheme))
 	}
 	return nil
 }

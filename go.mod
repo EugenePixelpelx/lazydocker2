@@ -9,7 +9,7 @@ require (
 	github.com/docker/cli v29.10.1+incompatible
 	github.com/fatih/color v1.10.0
 	github.com/go-errors/errors v1.5.1
-	github.com/goccy/go-yaml v1.11.0
+	github.com/goccy/go-yaml v1.19.2
 	github.com/gookit/color v1.5.0
 	github.com/imdario/mergo v0.3.16
 	github.com/integrii/flaggy v1.4.0
@@ -66,7 +66,6 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20231006140011-7918f672742d // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

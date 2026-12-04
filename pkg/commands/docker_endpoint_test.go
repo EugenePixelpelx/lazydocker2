@@ -41,7 +41,7 @@ func TestContextTLSAndEndpointSelection(t *testing.T) {
 	cliconfig.SetDir(t.TempDir())
 	t.Cleanup(func() { cliconfig.SetDir(originalDir) })
 	t.Setenv("DOCKER_CONTEXT", "verified")
-	t.Setenv("DOCKER_HOST", "tcp://discarded.invalid:2375")
+	t.Setenv("DOCKER_HOST", "")
 	t.Setenv("DOCKER_API_VERSION", "")
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -77,10 +77,44 @@ func TestContextTLSAndEndpointSelection(t *testing.T) {
 	if cli.DaemonHost() != host || os.Getenv("DOCKER_CONTEXT") != "verified" || os.Getenv("DOCKER_HOST") != "" {
 		t.Fatal("SDK and CLI endpoint diverged")
 	}
+
+	// As in the Docker CLI, DOCKER_HOST takes precedence over DOCKER_CONTEXT.
+	t.Setenv("DOCKER_CONTEXT", "verified")
+	t.Setenv("DOCKER_HOST", "unix:///run/lazydocker-test.sock")
+	hostCli, err := selectedDockerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostCli.Close()
+	if hostCli.DaemonHost() != "unix:///run/lazydocker-test.sock" || os.Getenv("DOCKER_CONTEXT") != "" {
+		t.Fatal("DOCKER_HOST did not take precedence over DOCKER_CONTEXT")
+	}
+	t.Setenv("DOCKER_HOST", "tcp://discarded.invalid:2375")
+	t.Setenv("DOCKER_CONTEXT", "verified")
+	if hostCli, err = selectedDockerClient(); err == nil {
+		hostCli.Close()
+		t.Fatal("insecure DOCKER_HOST fell back to the context")
+	}
+
+	t.Setenv("DOCKER_HOST", "")
 	t.Setenv("DOCKER_CONTEXT", "missing")
 	if cli, err = selectedDockerClient(); err == nil {
 		cli.Close()
 		t.Fatal("missing context silently fell back")
+	}
+
+	err = store.CreateOrUpdate(ctxstore.Metadata{Name: "empty-host", Endpoints: map[string]interface{}{ddocker.DockerEndpoint: ddocker.EndpointMeta{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONTEXT", "empty-host")
+	emptyHostCli, err := selectedDockerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyHostCli.Close()
+	if emptyHostCli.DaemonHost() != defaultDockerHost {
+		t.Fatalf("empty context host resolved to %q", emptyHostCli.DaemonHost())
 	}
 }
 
