@@ -60,6 +60,7 @@ expect_rejection 'Usage:' latest
 expect_rejection 'predates the security fixes' v1.0.0
 expect_rejection 'predates the security fixes' v1.0.1
 expect_rejection 'predates the security fixes' v1.0.1-rc.1
+expect_rejection 'predates the security fixes' v1.0.2
 expect_rejection 'Usage:' v1.0.00
 expect_rejection 'Usage:' v01.2.3
 expect_rejection 'Usage:' $'v1.2.3\nother'
