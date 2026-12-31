@@ -91,7 +91,7 @@ gives that container control over the daemon.
 ## Security and server deployment
 
 Use a specific reviewed release or an internally approved build. Releases older
-than v1.0.2 predate these security fixes and are refused by the installer. A clean audit
+than v1.0.3 predate these security fixes and are refused by the installer. A clean audit
 means no known findings in the database at that time; it is not a guarantee
 against unknown defects. Keep the server's Docker Engine, containerd/runc,
 Docker CLI/Compose, SSH, OS and terminal emulator patched separately.

@@ -17,7 +17,7 @@ fi
 
 VERSION=$1
 case "$VERSION" in
-    v0.*|v1.0.0|v1.0.0-*|v1.0.1|v1.0.1-*) fail "This release predates the security fixes; install v1.0.2 or newer" ;;
+    v0.*|v1.0.0|v1.0.0-*|v1.0.1|v1.0.1-*|v1.0.2|v1.0.2-*) fail "This release predates the security fixes; install v1.0.3 or newer" ;;
 esac
 REPO=EugenePixelpelx/lazydocker2
 DIR=${DIR:-"$HOME/.local/bin"}
